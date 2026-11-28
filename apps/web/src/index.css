@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+/* Design tokens shared with the Expo shell (apps/mobile/lib/theme.tsx): slate + brand blue, light and dark.
+   The shell sets data-theme on <html>; a normal browser follows the OS setting. */
+:root {
+  --tf-bg: #f5f7fa;
+  --tf-surface: #ffffff;
+  --tf-surface-alt: #f1f5f9;
+  --tf-border: #e2e8f0;
+  --tf-text: #0f172a;
+  --tf-muted: #475569;
+  --tf-primary: #1d4ed8;
+  --tf-primary-hover: #1e40af;
+  --tf-success: #15803d;
+  --tf-success-hover: #166534;
+  --tf-success-soft: #dcfce7;
+  --tf-success-text: #166534;
+  --tf-danger: #b42318;
+  --tf-hl: #fde68a; /* highlighter behind the AI's reasons */
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --tf-bg: #0b1220;
+    --tf-surface: #111a2e;
+    --tf-surface-alt: #16213a;
+    --tf-border: #1e293b;
+    --tf-text: #f1f5f9;
+    --tf-muted: #cbd5e1;
+    --tf-primary: #3b82f6;
+    --tf-primary-hover: #2563eb;
+    --tf-success: #16a34a;
+    --tf-success-hover: #15803d;
+    --tf-success-soft: #052e1a;
+    --tf-success-text: #86efac;
+    --tf-danger: #f87171;
+    --tf-hl: rgba(250, 204, 21, 0.32);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --tf-bg: #0b1220;
+  --tf-surface: #111a2e;
+  --tf-surface-alt: #16213a;
+  --tf-border: #1e293b;
+  --tf-text: #f1f5f9;
+  --tf-muted: #cbd5e1;
+  --tf-primary: #3b82f6;
+  --tf-primary-hover: #2563eb;
+  --tf-success: #16a34a;
+  --tf-success-hover: #15803d;
+  --tf-success-soft: #052e1a;
+  --tf-success-text: #86efac;
+  --tf-danger: #f87171;
+  --tf-hl: rgba(250, 204, 21, 0.32);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-paper: var(--tf-bg);
+  --color-card: var(--tf-surface);
+  --color-alt: var(--tf-surface-alt);
+  --color-ink: var(--tf-text);
+  --color-ink-soft: var(--tf-muted);
+  --color-line: var(--tf-border);
+  --color-marker: var(--tf-primary);
+  --color-marker-hover: var(--tf-primary-hover);
+  --color-mint: var(--tf-success);
+  --color-mint-hover: var(--tf-success-hover);
+  --color-mint-soft: var(--tf-success-soft);
+  --color-mint-text: var(--tf-success-text);
+  --color-coral: var(--tf-danger);
+  --color-hl: var(--tf-hl);
+
+  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-marker);
+  outline-offset: 2px;
+}
+
+/* The AI's reason, marked like a highlighter stroke */
+.hl {
+  background: linear-gradient(transparent 55%, var(--color-hl) 55%, var(--color-hl) 92%, transparent 92%);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Permission slip: a card with a perforated tear line above its buttons */
+.slip {
+  position: relative;
+  background: var(--color-card);
+  border: 1.5px solid var(--color-line);
+  border-radius: 14px;
+}
+.slip-tear {
+  position: relative;
+  border-top: 2px dashed var(--color-line);
+  margin: 0 -1px;
+}
+.slip-tear::before,
+.slip-tear::after {
+  content: "";
+  position: absolute;
+  top: -10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--color-paper);
+  border: 1.5px solid var(--color-line);
+}
+.slip-tear::before {
+  left: -10px;
+  clip-path: inset(0 0 0 50%);
+}
+.slip-tear::after {
+  right: -10px;
+  clip-path: inset(0 50% 0 0);
+}
+
+/* The one orchestrated moment: a new slip slides in from the AI */
+@keyframes slip-in {
+  from {
+    transform: translateY(14px) rotate(-0.6deg);
+    opacity: 0;
+  }
+}
+.slip-new {
+  animation: slip-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .slip-new {
+    animation: none;
+  }
+}

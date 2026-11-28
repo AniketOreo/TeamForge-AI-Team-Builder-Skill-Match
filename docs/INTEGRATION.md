@@ -5,8 +5,8 @@ All shared types live in **`packages/shared/src`**. If you change a contract, ch
 
 ```
 apps/mobile   Expo native shell (Aniket)        ─┐
-apps/web      Next.js app shown in the WebView   ├─ import @teamforge/shared
-backend / AI  Next.js API routes + LLM agent     │
+apps/web      React + Vite app in the WebView    ├─ import @teamforge/shared
+apps/api      Express API + Gemini agent         │
 supabase/     Postgres schema, RLS, RPCs        ─┘
 ```
 
@@ -14,7 +14,7 @@ supabase/     Postgres schema, RLS, RPCs        ─┘
 |---|---|---|
 | Mobile | `apps/mobile` | everything, but mainly 1 and 5 |
 | Web | `apps/web` pages | 1 (bridge), 2 (routes) |
-| Backend + AI | `apps/web/app/api`, agent | 3 (API), 4 (push) |
+| Backend + AI | `apps/api` | 3 (API), 4 (push) |
 | Database | `supabase/` | 5 (DB contract) |
 
 ---
@@ -74,7 +74,7 @@ export function NativeBridge() {
 | `OPEN_EXTERNAL { url }` | Opens in the system browser |
 | `LOGOUT` | Signs out natively |
 
-**Using it from Next.js**: add `"@teamforge/shared": "file:../../packages/shared"` to `apps/web/package.json` dependencies, run `npm install`, and set `transpilePackages: ['@teamforge/shared']` in `next.config`. Then `import … from '@teamforge/shared'` (types) and `'@teamforge/shared/web-bridge'` work as above.
+**Using it from the web app**: `apps/web/vite.config.ts` and `tsconfig.json` alias `@teamforge/shared` and `@teamforge/shared/web-bridge` to the TypeScript source, so no install step is needed. The glue lives in `apps/web/src/lib/native.ts`.
 
 **Theme**: style dark mode with `[data-theme="dark"]` (Tailwind: `darkMode: ['selector', '[data-theme="dark"]']`). Brand blue is `#1D4ED8` (light) / `#3B82F6` (dark), so native and web look like one app.
 
@@ -107,11 +107,11 @@ Agent tools (suggested): `search_candidates`, `score_match`, `draft_intro_messag
 
 ## 4. Push notifications (backend)
 
-The mobile app saves each user's Expo push token in **`users.push_token`** after login. To notify someone:
+The mobile app saves each user's Expo push token in the **`push_tokens`** table (`user_id`, `token`) after login. The API reads it with the service-role key. To notify someone:
 
 ```ts
 import { sendPush } from '@teamforge/shared/server/push';
-await sendPush([invitee.push_token], {
+await sendPush([token], {
   title: 'New team invite',
   body: 'Aniket invited you to Ledgerly as Frontend',
   data: { kind: 'invite', path: '/concierge' },   // or { kind: 'team_joined', screen: 'team' }
@@ -122,39 +122,42 @@ Send one when: an invite is executed (to the invitee), an invite is accepted / s
 
 ## 5. Database contract (Supabase)
 
-Apply **`supabase/migrations/0002_mobile_integration.sql`** (proposed by mobile, please review). It adds:
+Migrations run in order: `0001_init`, `0002_security_and_agent` (RLS on every table, `is_team_member()`, `agent_actions` statuses, `push_tokens`), `0003_api_grants`, and **`0004_mobile_integration`**, which adds:
 
-- `teams.join_code_expires_at`, `join_team(p_code)` and `refresh_join_code(p_team)` RPCs (QR join; code valid 15 min)
-- `agent_actions.status` gains `executed` / `failed`, plus `executed_at`
-- RLS on every remaining table (`is_team_member()` helper avoids policy recursion)
+- `teams.join_code_expires_at`
+- `join_team(p_code)`: case-insensitive, ignores spaces, rejects expired codes
+- `refresh_join_code(p_team)`: a new 8-character code valid for 15 minutes
+
+Join codes use only `A–Z` (no I/O) and `2–9`, so the scanner's upper-casing never breaks them.
 
 What the mobile app reads directly with the user's session (so RLS must allow it):
 
 | Screen | Query |
 |---|---|
 | Profile | `users` (own row), `user_skills` + `skills(name)`, `availability`, count of `team_members` |
-| Team | latest `team_members` row → `teams` + `projects(title, domain, owner_id)` + `team_members(user_id, role, users(full_name))` |
+| Team | latest `team_members` row → `teams(created_by, …)` + `projects(title, domain)` + `team_members(user_id, role, users(full_name))`, plus pending `team_invites` shown as `invited` |
 | QR | `rpc('refresh_join_code')`, `rpc('join_team')` |
-| Push | `update users set push_token` (own row) |
+| Push | `upsert push_tokens` (own row) |
 
 `availability.day_of_week`: 0 = Sunday. The app maps time ranges to morning (06–12), afternoon (12–17), evening (17–23).
 
-**Seed data**: `users.id` must reference `auth.users`. Create ~30 demo accounts (dashboard or service-role script) before inserting profiles, or matching will look empty in the demo.
+**Seed data**: `cd apps/api && npm run seed` creates 28 demo students with real auth accounts (password `SEED_PASSWORD` from `apps/api/.env`). Demo emails can't receive codes, so the mobile login also offers "Use a password instead".
 
 ## 6. Environment variables
 
 | App | Variable | Value |
 |---|---|---|
 | mobile | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | same Supabase project as web |
-| mobile | `EXPO_PUBLIC_WEB_URL` | Vercel URL, or `http://<laptop-ip>:3000` in dev |
+| mobile | `EXPO_PUBLIC_WEB_URL` | the deployed web URL, or in dev the tunnel URL for `http://localhost:5173` (`npx cloudflared tunnel --url http://localhost:5173`) |
 | mobile | `EXPO_PUBLIC_USE_MOCKS` | `true` = demo data, no backend needed |
-| web | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | |
-| web (server only) | `SUPABASE_SERVICE_ROLE_KEY`, `LLM_API_KEY` | never in the mobile app |
+| web | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | publishable key only |
+| web | `VITE_API_URL` | leave empty in dev: Vite proxies `/api` to `localhost:8080` |
+| api (server only) | `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY` | never in web or mobile |
 
 ## 7. Integration checklist
 
-- [ ] DB: 0002 migration applied, seed users created
-- [ ] Web: `NativeBridge` mounted, `/feed` and `/concierge` deployed, dark theme via `data-theme`
-- [ ] Backend: `/api/agent` writes pending actions only; approve executes + pushes
+- [ ] DB: migrations 0001–0004 applied, `npm run seed` in `apps/api`
+- [ ] Web: bridge in `src/lib/native.ts`, `/feed` and `/concierge` deployed, dark theme via `data-theme`
+- [ ] API: `/agent` writes pending actions only; approve executes + pushes
 - [ ] Mobile: `.env` filled, `EXPO_PUBLIC_USE_MOCKS=false`, dev build installed for push and voice
 - [ ] End-to-end: voice goal → approve invite → second phone gets push → scans QR → appears in Team

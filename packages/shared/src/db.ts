@@ -12,8 +12,14 @@ export interface UserRow {
   bio: string | null;
   avatar_url: string | null;
   college: string | null;
-  push_token: string | null;
   created_at: ISODate;
+}
+
+/** Expo push tokens, one per user. Kept out of `users` because every signed-in user can read `users`. */
+export interface PushTokenRow {
+  user_id: UUID;
+  token: string;
+  updated_at: ISODate;
 }
 
 export interface SkillRow { id: number; name: string }
@@ -43,7 +49,7 @@ export interface TeamRow {
   project_id: UUID;
   name: string | null;
   join_code: string | null;
-  join_code_expires_at: ISODate | null; // added in 0002
+  join_code_expires_at: ISODate | null; // added in 0004
   created_at: ISODate;
 }
 
@@ -59,6 +65,6 @@ export interface AgentActionRow<P = Record<string, unknown>> {
   payload: P;
   reason: string | null;
   status: AgentActionStatus;
-  executed_at: ISODate | null; // added in 0002
+  executed_at: ISODate | null; // added in 0004
   created_at: ISODate;
 }

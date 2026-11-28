@@ -1,6 +1,6 @@
 /**
- * Server-side helper (backend / Next.js API routes): send an Expo push.
- * Tokens come from users.push_token (saved by the mobile app after login).
+ * Server-side helper (apps/api): send an Expo push.
+ * Tokens come from the push_tokens table (saved by the mobile app after login).
  *
  *   await sendPush([token], { title: 'New team invite', body: 'Aniket invited you to Ledgerly',
  *                             data: { kind: 'invite', path: '/concierge' } });

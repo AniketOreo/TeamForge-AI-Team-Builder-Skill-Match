@@ -1,0 +1,37 @@
+{
+  "name": "@teamforge/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/server.ts",
+    "build": "tsc -p .",
+    "start": "node dist/src/server.js",
+    "typecheck": "tsc -p . --noEmit",
+    "seed": "tsx --env-file=.env scripts/seed.ts",
+    "embed:backfill": "tsx --env-file=.env scripts/backfill-embeddings.ts",
+    "embed:reset": "tsx --env-file=.env scripts/backfill-embeddings.ts --reset"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^4.0.128",
+    "@ai-sdk/openai": "^4.0.125",
+    "@supabase/supabase-js": "^2.119.2",
+    "ai": "^7.0.184",
+    "cors": "^2.8.6",
+    "expo-server-sdk": "^8.0.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

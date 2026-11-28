@@ -1,24 +1,60 @@
-# Mobile – Expo native shell
+# Mobile: Expo native shell
 
-The native layer of TeamForge AI. It owns everything that should feel truly native and loads the web app inside a WebView.
+The native layer of TeamForge AI. It owns everything that should feel native and hosts the web app (`apps/web`) in a WebView for Discover and Concierge.
 
-## Folders
-| Folder | What goes here |
-|---|---|
-| `app/` | Expo Router screens: `login`, `(tabs)/home` (WebView), `profile`, `settings`, `qr-scan`, `qr-show` |
-| `components/` | Reusable native UI (buttons, avatar, skill chips, theme toggle) |
-| `lib/` | `bridge.ts` (WebView postMessage), `biometrics.ts`, `notifications.ts`, `cache.ts`, `supabase.ts` |
+**Works without a backend**: with no Supabase keys in `.env` the app runs on built-in demo data (`lib/api/mock.ts`), so UI work and demos never block on other teams.
 
-## Native features
-- Biometric login – `expo-local-authentication` + `expo-secure-store`
-- Push notifications – `expo-notifications`
-- QR show/scan – `react-native-qrcode-svg` + `expo-camera`
-- Offline cache – TanStack Query persist + AsyncStorage
-- Light/dark theme – NativeWind, synced to the WebView
+## Run it
 
-## Setup
 ```bash
-npx create-expo-app@latest . --template tabs
-cp .env.example .env
-npx expo start
+cd apps/mobile
+npm install
+npx expo install --fix        # aligns native package versions with your Expo SDK
+cp .env.example .env          # leave empty for demo mode
+npx expo start                # scan the QR with Expo Go
 ```
+
+Expo Go on the Play Store only runs the **latest** SDK. If it says the project is incompatible, upgrade: `npx expo install expo@latest && npx expo install --fix`.
+
+Network blocks the connection? `npm run start:tunnel`.
+
+### Push notifications and voice input need a development build
+
+```bash
+npm i -g eas-cli && eas login
+npx expo install expo-dev-client
+eas init                      # writes extra.eas.projectId into app.json
+npm run build:dev             # cloud build, install the APK from the link
+npx expo start --dev-client
+```
+
+Demo day: `npm run build:preview` gives a standalone APK that runs without your laptop.
+
+## What's where
+
+| Path | What |
+|---|---|
+| `app/_layout.tsx` | Providers + auth gate (signedOut → login, locked → unlock, signedIn → tabs) |
+| `app/login.tsx`, `app/unlock.tsx` | Email OTP sign-in, fingerprint unlock |
+| `app/(tabs)/index.tsx` | Discover → WebView `/feed` |
+| `app/(tabs)/concierge.tsx` | Concierge → WebView `/concierge` + native mic button |
+| `app/(tabs)/team.tsx` | Native: team, expiring QR code, members |
+| `app/(tabs)/profile.tsx` | Native: skills, availability, theme, biometrics, push toggles |
+| `app/qr-scan.tsx`, `app/join.tsx` | Camera scanner, `teamforge://join?code=` deep link |
+| `components/AppWebView.tsx` | The hybrid core: session + theme injection, bridge, origin lock, Android back, offline fallback |
+| `lib/api/` | `MobileApi` interface with `supabase.ts` (real) and `mock.ts` (demo) |
+| `lib/auth.tsx` | Supabase session in SecureStore (chunked), biometric lock state |
+| `lib/cache.tsx`, `lib/network.ts` | TanStack Query persisted to AsyncStorage: Team and Profile work offline |
+| `lib/notifications.ts` | Push token → `users.push_token`, tap → route |
+| `lib/voice.ts` | Speech recognition, loaded lazily so Expo Go doesn't crash |
+| `../../packages/shared` | Contracts shared with web and backend |
+
+How the other parts plug in: **[docs/INTEGRATION.md](../../docs/INTEGRATION.md)**.
+
+## Demo script
+
+1. Open the app → fingerprint unlock.
+2. Discover loads already signed in. Profile → Theme → Dark: native and web switch together.
+3. Concierge → mic → speak the goal → approve an invite (haptic) → second phone gets a push.
+4. Team → show QR → second phone scans → joins with a haptic and the success sheet.
+5. Airplane mode → Team and Profile still load with the offline banner.

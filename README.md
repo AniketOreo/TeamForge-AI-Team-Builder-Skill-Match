@@ -57,3 +57,13 @@ Students struggle to find the right teammates for hackathons and projects. Skill
 - **LLM API keys only on the server**, never in the mobile or web app
 - **Rate limiting** on the API
 - **Human approval** before any AI action is carried out
+
+## Repository layout
+
+| Path | Owner | What |
+|---|---|---|
+| `apps/mobile` | Mobile | Expo native shell: login, biometrics, WebView tabs, QR, push, offline. Runs on demo data until the backend is ready. See its README. |
+| `apps/web` | Web | Next.js pages shown in the WebView (`/feed`, `/concierge`) + API routes |
+| `packages/shared` | Everyone | Contracts: bridge messages, API shapes, DB row types, web bridge helper, push helper |
+| `supabase/` | Database | Schema, RLS, RPCs, seed |
+| `docs/INTEGRATION.md` | Everyone | **How the parts connect: read this before wiring anything** |

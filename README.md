@@ -126,6 +126,10 @@ All shared types live in `packages/shared` (bridge messages, API shapes, DB rows
 
 ## 🧭 User flow
 
+![TeamForge AI user flow: from idea to a team, in 10 steps](docs/images/user-flow.png)
+
+The same flow as a diagram, with every branch the user can take:
+
 ```mermaid
 flowchart TD
   A(["Open TeamForge"]) --> B{"Signed in?"}

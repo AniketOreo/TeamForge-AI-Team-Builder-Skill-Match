@@ -1,4 +1,4 @@
-# TeamForge AI 🚀
+# TeamForge AI 
 
 > **Team Builder + Skill Match, with an agentic AI concierge.** A hybrid mobile app (native shell + WebView) that helps students find teammates, match skills to projects, and form teams with help from an AI agent. The user approves every action the agent takes.
 

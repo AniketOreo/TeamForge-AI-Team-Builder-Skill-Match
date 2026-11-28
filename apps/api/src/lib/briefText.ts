@@ -1,4 +1,4 @@
-// Pure: turns the text of a PDF (a job description or hackathon brief) into a concierge request
+// Pure: turns the text of a PDF (a hackathon problem statement or brief) into a concierge request
 // without any AI. Used when no LLM is configured or every provider failed.
 
 /** Collapse whitespace and drop empty lines so the text is cheap to send and easy to scan. */
@@ -21,7 +21,7 @@ export function skillsIn(text: string, catalog: { name: string }[]): string[] {
 
 /**
  * Deterministic request: the title line plus the catalog skills the PDF mentions.
- * e.g. "Team for: Backend Engineer, Fintech payments. Need skills: Node.js, PostgreSQL, React."
+ * e.g. "Team for: Fintech payments app. Need skills: Node.js, PostgreSQL, React."
  */
 export function goalFromText(text: string, catalog: { name: string }[]): string {
   const clean = cleanPdfText(text);

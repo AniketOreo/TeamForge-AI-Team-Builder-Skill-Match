@@ -27,6 +27,7 @@ export function Concierge() {
   const [reading, setReading] = useState(false);
   const photoRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
+  const [pdf, setPdf] = useState<{ name: string; data: string } | null>(null);
   const Speech = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 
   // Cards waiting from earlier sessions stay visible after a refresh.
@@ -84,14 +85,10 @@ export function Concierge() {
     }
   }
 
-  // PDF (a job description or hackathon brief) → the API reads its text into a goal → find the team right away
-  async function readPdf(file: File) {
-    if (file.size > 3_000_000) {
-      setError('That PDF is over 3 MB. Try a smaller file or type the goal.');
-      if (pdfRef.current) pdfRef.current.value = '';
-      return;
-    }
-    setReading(true);
+  // Hackathon problem statement PDF → held as an attachment; sent with the typed note on submit
+  async function attachPdf(file: File) {
+    if (pdfRef.current) pdfRef.current.value = '';
+    if (file.size > 3_000_000) return setError('That PDF is over 3 MB. Try a smaller file.');
     setError(null);
     try {
       const data = await new Promise<string>((resolve, reject) => {
@@ -100,20 +97,32 @@ export function Concierge() {
         fr.onerror = () => reject(new Error('Could not open that file.'));
         fr.readAsDataURL(file);
       });
-      const r = await api<{ goal: string }>('/brief/extract', { data, mediaType: 'application/pdf' });
-      setMessage(r.goal);
-      setReading(false);
-      await ask(r.goal);
+      setPdf({ name: file.name, data });
     } catch (e) {
       setError(errorText(e));
-    } finally {
-      setReading(false);
-      if (pdfRef.current) pdfRef.current.value = '';
     }
   }
 
-  async function ask(text = message, refineOf?: string) {
-    if (text.trim().length < 3) return;
+  // Submit: with a PDF, the API reads the problem statement + the note ("I already have a frontend dev") into one request
+  async function submit() {
+    if (!pdf) return ask();
+    setReading(true);
+    setError(null);
+    let goal: string;
+    try {
+      goal = (await api<{ goal: string }>('/brief/extract', { data: pdf.data, mediaType: 'application/pdf', note: message.trim() || undefined })).goal;
+    } catch (e) {
+      setError(errorText(e));
+      return;
+    } finally {
+      setReading(false);
+    }
+    setMessage(goal);
+    if (await ask(goal)) setPdf(null);
+  }
+
+  async function ask(text = message, refineOf?: string): Promise<boolean> {
+    if (text.trim().length < 3) return false;
     setBusy(true);
     setError(null);
     try {
@@ -125,8 +134,10 @@ export function Concierge() {
       setFresh(new Set(r.actions.map((a) => a.id)));
       setActions((cur) => [...r.actions, ...cur.filter((a) => !r.actions.some((n) => n.id === a.id))]);
       setMessage('');
+      return true;
     } catch (e) {
       setError(errorText(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -170,7 +181,7 @@ export function Concierge() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          ask();
+          submit();
         }}
         className="rounded-2xl border-[1.5px] border-line bg-card p-3 focus-within:border-marker"
       >
@@ -180,14 +191,22 @@ export function Concierge() {
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) ask();
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
           }}
           rows={3}
           maxLength={1000}
-          placeholder="e.g. Fintech hack this weekend, I do design. Need React and backend."
+          placeholder={pdf ? 'Optional note, e.g. I already have a frontend dev, find the rest.' : 'e.g. Fintech hack this weekend, I do design. Need React and backend. Or attach the problem statement PDF.'}
           className="w-full resize-none bg-transparent px-1 text-[17px] leading-snug outline-none placeholder:text-ink-soft/60"
         />
-        <div className="flex items-center justify-end gap-2">
+        {pdf && (
+          <div className="mb-2 flex">
+            <span className="flex items-center gap-2 rounded-lg border-[1.5px] border-marker px-2.5 py-1 text-[14px]">
+              📄 <span className="max-w-[220px] truncate">{pdf.name}</span>
+              <button type="button" onClick={() => setPdf(null)} aria-label="Remove the PDF" className="text-ink-soft hover:text-ink">✕</button>
+            </span>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {Speech && (
             <button type="button" onClick={listen} aria-label="Speak your request" className={`rounded-lg border-[1.5px] px-2.5 py-1.5 text-[14px] ${listening ? 'border-marker text-ink' : 'border-line text-ink-soft hover:border-marker'}`}>
               {listening ? 'Listening…' : '🎤 Speak'}
@@ -197,12 +216,12 @@ export function Concierge() {
             {reading ? 'Reading…' : '📷 Brief photo'}
           </button>
           <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => e.target.files?.[0] && readPhoto(e.target.files[0])} />
-          <button type="button" onClick={() => pdfRef.current?.click()} disabled={reading || busy} aria-label="Upload a PDF job description or brief" className="rounded-lg border-[1.5px] border-line px-2.5 py-1.5 text-[14px] text-ink-soft hover:border-marker">
-            📄 JD / PDF
+          <button type="button" onClick={() => pdfRef.current?.click()} disabled={reading || busy} aria-label="Attach a hackathon problem statement PDF" className="rounded-lg border-[1.5px] border-line px-2.5 py-1.5 text-[14px] text-ink-soft hover:border-marker">
+            📄 PDF
           </button>
-          <input ref={pdfRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => e.target.files?.[0] && readPdf(e.target.files[0])} />
-          <Button type="submit" busy={busy} disabled={message.trim().length < 3}>
-            {busy ? 'Finding teammates…' : 'Find teammates'}
+          <input ref={pdfRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => e.target.files?.[0] && attachPdf(e.target.files[0])} />
+          <Button type="submit" busy={busy || (reading && !!pdf)} disabled={!pdf && message.trim().length < 3}>
+            {reading && pdf ? 'Reading PDF…' : busy ? 'Finding teammates…' : 'Find teammates'}
           </Button>
         </div>
       </form>

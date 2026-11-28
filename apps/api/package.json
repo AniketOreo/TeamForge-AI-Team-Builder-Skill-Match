@@ -13,10 +13,14 @@
     "typecheck": "tsc -p . --noEmit",
     "seed": "tsx --env-file=.env scripts/seed.ts",
     "embed:backfill": "tsx --env-file=.env scripts/backfill-embeddings.ts",
-    "embed:reset": "tsx --env-file=.env scripts/backfill-embeddings.ts --reset"
+    "embed:reset": "tsx --env-file=.env scripts/backfill-embeddings.ts --reset",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "eval": "tsx --env-file-if-exists=.env scripts/eval.ts"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.111",
     "@ai-sdk/google": "^4.0.128",
+    "@ai-sdk/groq": "^4.0.88",
     "@ai-sdk/openai": "^4.0.125",
     "@supabase/supabase-js": "^2.119.2",
     "ai": "^7.0.184",

@@ -26,6 +26,7 @@ export function Concierge() {
   const [listening, setListening] = useState(false);
   const [reading, setReading] = useState(false);
   const photoRef = useRef<HTMLInputElement>(null);
+  const pdfRef = useRef<HTMLInputElement>(null);
   const Speech = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 
   // Cards waiting from earlier sessions stay visible after a refresh.
@@ -80,6 +81,34 @@ export function Concierge() {
     } finally {
       setReading(false);
       if (photoRef.current) photoRef.current.value = '';
+    }
+  }
+
+  // PDF (a job description or hackathon brief) → the API reads its text into a goal → find the team right away
+  async function readPdf(file: File) {
+    if (file.size > 3_000_000) {
+      setError('That PDF is over 3 MB. Try a smaller file or type the goal.');
+      if (pdfRef.current) pdfRef.current.value = '';
+      return;
+    }
+    setReading(true);
+    setError(null);
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result));
+        fr.onerror = () => reject(new Error('Could not open that file.'));
+        fr.readAsDataURL(file);
+      });
+      const r = await api<{ goal: string }>('/brief/extract', { data, mediaType: 'application/pdf' });
+      setMessage(r.goal);
+      setReading(false);
+      await ask(r.goal);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setReading(false);
+      if (pdfRef.current) pdfRef.current.value = '';
     }
   }
 
@@ -168,6 +197,10 @@ export function Concierge() {
             {reading ? 'Reading…' : '📷 Brief photo'}
           </button>
           <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => e.target.files?.[0] && readPhoto(e.target.files[0])} />
+          <button type="button" onClick={() => pdfRef.current?.click()} disabled={reading || busy} aria-label="Upload a PDF job description or brief" className="rounded-lg border-[1.5px] border-line px-2.5 py-1.5 text-[14px] text-ink-soft hover:border-marker">
+            📄 JD / PDF
+          </button>
+          <input ref={pdfRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => e.target.files?.[0] && readPdf(e.target.files[0])} />
           <Button type="submit" busy={busy} disabled={message.trim().length < 3}>
             {busy ? 'Finding teammates…' : 'Find teammates'}
           </Button>

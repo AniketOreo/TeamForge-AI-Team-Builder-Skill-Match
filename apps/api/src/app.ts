@@ -3,6 +3,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { webOrigins } from './env.js';
 import { requireUser } from './lib/auth.js';
+import './lib/handlers.js';
 import { errorHandler } from './lib/http.js';
 import { actionsRouter } from './routes/actions.js';
 import { agentRouter } from './routes/agent.js';

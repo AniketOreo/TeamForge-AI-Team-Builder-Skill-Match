@@ -9,7 +9,10 @@ export type Candidate = {
   note?: string | null;
   foundBy: string;
   disagreement?: boolean;
+  evidence?: Evidence[];
 };
+
+export type Evidence = { id: string; kind: 'skill' | 'availability' | 'history' | 'similarity'; text: string };
 
 export type TeamSlot = { role: string; pick: Candidate | null; alternates: Candidate[] };
 
@@ -32,10 +35,27 @@ export type AgentResult = {
   runId: string;
   plan: { teamName: string; domain: string | null; days: number[] | null; reasoning: string; unknownSkills: string[] };
   team: TeamSlot[];
+  options: TeamOption[];
+  selected: OptionKey;
   actions: AgentAction[];
   llmReview: boolean;
+  ai: { planner: string; scorer: string; drafts: string; embeddings: string; chain: string[] };
   latencyMs: number;
 };
+
+export type OptionKey = 'best' | 'available' | 'skills';
+
+export type TeamOption = {
+  key: OptionKey;
+  label: string;
+  optionScore: number;
+  metrics: { coverage: number; strength: number; overlap: number; semantic: number; redundancy: number };
+  summary: string;
+  sameAs: OptionKey | null;
+  team: TeamSlot[];
+};
+
+export type OptionSwitch = { selected: OptionKey; team: TeamSlot[]; actions: AgentAction[]; rejected: string[] };
 
 export type MatchResult = {
   userId: string;

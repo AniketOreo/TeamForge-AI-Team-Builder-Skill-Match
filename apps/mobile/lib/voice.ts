@@ -2,6 +2,8 @@
  * Speech-to-text for the concierge. expo-speech-recognition is a native module that
  * is NOT in Expo Go, so it is loaded lazily and the mic button hides when unavailable.
  */
+import { requireOptionalNativeModule } from 'expo';
+
 type Sub = { remove: () => void };
 type SpeechModule = {
   requestPermissionsAsync: () => Promise<{ granted: boolean }>;
@@ -14,6 +16,9 @@ let mod: SpeechModule | null | undefined;
 
 function load(): SpeechModule | null {
   if (mod !== undefined) return mod;
+  // Check for the native side first. A lazy require() whose module throws while loading is
+  // reported by Metro as a fatal error (not to our catch), which crashes the app in Expo Go.
+  if (!requireOptionalNativeModule('ExpoSpeechRecognition')) return (mod = null);
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     mod = require('expo-speech-recognition').ExpoSpeechRecognitionModule as SpeechModule;

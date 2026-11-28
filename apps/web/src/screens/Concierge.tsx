@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../lib/api';
 import { supabase } from '../lib/supabase';
-import type { AgentAction, AgentResult } from '../lib/types';
+import type { AgentAction, AgentResult, OptionKey, OptionSwitch } from '../lib/types';
 import { ApprovalSlip } from '../components/ApprovalSlip';
 import { PersonRow } from '../components/PersonRow';
 import { Button, Notice } from '../components/ui';
@@ -20,6 +20,7 @@ export function Concierge() {
   const [result, setResult] = useState<AgentResult | null>(null);
   const [actions, setActions] = useState<AgentAction[]>([]);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [switching, setSwitching] = useState<OptionKey | null>(null);
 
   // Cards waiting from earlier sessions stay visible after a refresh.
   useEffect(() => {
@@ -55,6 +56,26 @@ export function Concierge() {
       setError(errorText(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  // Swap the pending invites to another of the 3 options (still nothing is sent until approved)
+  async function choose(key: OptionKey) {
+    if (!result || key === result.selected) return;
+    setSwitching(key);
+    setError(null);
+    try {
+      const r = await api<OptionSwitch>(`/agent/runs/${result.runId}/options/${key}`);
+      setResult({ ...result, selected: r.selected, team: r.team });
+      setFresh(new Set(r.actions.map((a) => a.id)));
+      setActions((cur) => [
+        ...r.actions,
+        ...cur.map((a) => (r.rejected.includes(a.id) ? { ...a, status: 'rejected' as const } : a)).filter((a) => !r.actions.some((n) => n.id === a.id)),
+      ]);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSwitching(null);
     }
   }
 
@@ -123,6 +144,31 @@ export function Concierge() {
           {result.plan.unknownSkills.length > 0 && (
             <p className="mt-2 text-[15px] text-ink-soft">No students list {result.plan.unknownSkills.join(', ')} yet, so those were skipped.</p>
           )}
+          {result.options?.length > 0 && (
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Team options">
+              {result.options.map((o) => {
+                const on = o.key === result.selected;
+                return (
+                  <button
+                    key={o.key}
+                    role="radio"
+                    aria-checked={on}
+                    disabled={switching !== null}
+                    onClick={() => choose(o.key)}
+                    className={`rounded-xl border-[1.5px] px-3 py-2 text-left transition ${on ? 'border-marker bg-card' : 'border-line hover:border-marker'}`}
+                  >
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="font-bold">{o.label}</span>
+                      <span className="text-[13px] text-ink-soft">{Math.round(o.optionScore * 100)}</span>
+                    </span>
+                    <span className="mt-0.5 block text-[13px] text-ink-soft">
+                      {switching === o.key ? 'Switching…' : o.sameAs ? `Same people as ${result.options.find((x) => x.key === o.sameAs)?.label}` : o.summary}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="mt-3 divide-y divide-line rounded-2xl bg-card px-4">
             {picks.length === 0 && <p className="py-4 text-ink-soft">Nobody fits yet. Try fewer required skills or other days.</p>}
             {picks.map((t) => (
@@ -133,11 +179,30 @@ export function Concierge() {
                 why={t.pick!.why}
                 score={t.pick!.score}
                 foundBy={t.pick!.foundBy}
-                extra={t.alternates.length > 0 && <p className="mt-2 text-[13px] text-ink-soft">Also good: {t.alternates.map((a) => a.name).join(', ')}</p>}
+                extra={
+                  <>
+                    {t.pick!.note && <p className="mt-1 text-[14px]">{t.pick!.note}</p>}
+                    {(t.pick!.evidence?.length ?? 0) > 0 && (
+                      <ul className="mt-2 flex flex-wrap gap-1" aria-label="Evidence">
+                        {t.pick!.evidence!.slice(0, 5).map((e) => (
+                          <li key={e.id} className="rounded-md border border-line px-1.5 py-0.5 text-[12px] text-ink-soft">
+                            <span className="font-semibold">{e.id}</span> {e.text}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {t.alternates.length > 0 && <p className="mt-2 text-[13px] text-ink-soft">Also good: {t.alternates.map((a) => a.name).join(', ')}</p>}
+                  </>
+                }
               />
             ))}
           </div>
           {!result.llmReview && <p className="mt-2 text-[13px] text-ink-soft">Ranked by skills and availability only; the AI review was unavailable.</p>}
+          {result.ai && (
+            <p className="mt-1 text-[12px] text-ink-soft">
+              Plan: {result.ai.planner} · review: {result.ai.scorer} · drafts: {result.ai.drafts} · {Math.round(result.latencyMs / 100) / 10}s
+            </p>
+          )}
         </section>
       )}
 

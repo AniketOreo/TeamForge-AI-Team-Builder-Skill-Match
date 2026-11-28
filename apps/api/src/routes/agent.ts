@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { runConcierge } from '../agent/run.js';
+import { chooseOption, runConcierge } from '../agent/run.js';
+import { aiConfig } from '../lib/ai.js';
 
 export const agentRouter = Router();
 
@@ -26,4 +27,16 @@ agentRouter.post('/', limiter, async (req, res) => {
   const body = bodySchema.parse(req.body);
   const data = await runConcierge({ userId: res.locals.userId, db: res.locals.db, ...body });
   res.json({ success: true, data });
+});
+
+/** POST /agent/runs/:runId/options/:key → swap the pending invites to another of the 3 options */
+agentRouter.post('/runs/:runId/options/:key', async (req, res) => {
+  const { runId, key } = z.object({ runId: z.uuid(), key: z.enum(['best', 'available', 'skills']) }).parse(req.params);
+  const data = await chooseOption(res.locals.userId, runId, key);
+  res.json({ success: true, data });
+});
+
+/** GET /agent/health → which providers are live, fallback counts, cooldowns (for Agent Ops) */
+agentRouter.get('/health', (_req, res) => {
+  res.json({ success: true, data: aiConfig() });
 });

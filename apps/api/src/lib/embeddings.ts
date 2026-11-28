@@ -11,16 +11,23 @@ function checkDims(vector: number[]): number[] {
   return vector;
 }
 
-/** embed/embedMany retry 429s and 5xx with backoff themselves (maxRetries). */
-export async function embedText(text: string): Promise<number[]> {
+/** embed/embedMany retry 429s and 5xx with backoff themselves (maxRetries). null = no embedding provider. */
+export async function embedText(text: string): Promise<number[] | null> {
+  if (!embeddingModel) return null;
   const { embedding } = await embed({ model: embeddingModel, value: text, maxRetries: 4, providerOptions: embedOptions });
   return checkDims(embedding);
 }
 
-export async function embedTexts(texts: string[]): Promise<number[][]> {
-  if (texts.length === 0) return [];
-  const { embeddings } = await embedMany({ model: embeddingModel, values: texts, maxRetries: 4, providerOptions: embedOptions });
-  return embeddings.map(checkDims);
+/** Never throws: on failure (or with no provider) matching runs on skills + availability only. */
+export async function embedTexts(texts: string[]): Promise<(number[] | null)[]> {
+  if (texts.length === 0 || !embeddingModel) return texts.map(() => null);
+  try {
+    const { embeddings } = await embedMany({ model: embeddingModel, values: texts, maxRetries: 2, providerOptions: embedOptions });
+    return embeddings.map(checkDims);
+  } catch (error) {
+    console.warn('[embeddings] failed, matching without semantic similarity', error);
+    return texts.map(() => null);
+  }
 }
 
 /** Everything that says what a student is good at, as one block of text. */
@@ -69,10 +76,12 @@ export async function projectText(projectId: string): Promise<string> {
 
 export async function updateUserEmbedding(userId: string) {
   const embedding = await embedText(await userProfileText(userId));
+  if (!embedding) return;
   check(await admin.from('users').update({ embedding }).eq('id', userId), 'save user embedding');
 }
 
 export async function updateProjectEmbedding(projectId: string) {
   const embedding = await embedText(await projectText(projectId));
+  if (!embedding) return;
   check(await admin.from('projects').update({ embedding }).eq('id', projectId), 'save project embedding');
 }

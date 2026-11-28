@@ -5,11 +5,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Toggle } from '@/components/ui';
 import { isMockAuth, useAuth } from '@/lib/auth';
 import { biometricsAvailable } from '@/lib/biometrics';
+import { describeAuthError, isDemoEmail } from '@/lib/email-login';
 import { font, radius, space, useTheme } from '@/lib/theme';
+
+/** Supabase refuses a new code for the same email within 60 seconds */
+const RESEND_AFTER = 60;
 
 export default function Login() {
   const { colors } = useTheme();
-  const { sendCode, verifyCode } = useAuth();
+  const { sendCode, verifyCode, linkError } = useAuth();
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -17,10 +21,17 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [canBio, setCanBio] = useState(false);
   const [useBio, setUseBio] = useState(true);
+  const [resendIn, setResendIn] = useState(0);
 
   useEffect(() => {
     biometricsAvailable().then(setCanBio);
   }, []);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
 
   const input = {
     height: 48, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md,
@@ -32,10 +43,12 @@ export default function Login() {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('Enter a valid email address.');
     setBusy(true);
     try {
-      await sendCode(email.trim());
+      await sendCode(email.trim(), canBio && useBio);
+      setCode('');
       setStep('code');
-    } catch (e: any) {
-      setError(e?.message ?? 'Could not send the code. Try again.');
+      setResendIn(RESEND_AFTER);
+    } catch (e) {
+      setError(describeAuthError(e, 'send'));
     } finally {
       setBusy(false);
     }
@@ -47,12 +60,14 @@ export default function Login() {
     setBusy(true);
     try {
       await verifyCode(email.trim(), code.trim(), canBio && useBio);
-    } catch (e: any) {
-      setError(e?.message ?? 'That code did not work. Try again.');
+    } catch (e) {
+      setError(describeAuthError(e, 'verify'));
     } finally {
       setBusy(false);
     }
   }
+
+  const shownError = error ?? linkError;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -90,10 +105,19 @@ export default function Login() {
               </>
             ) : (
               <>
-                <Text style={{ fontSize: 13, color: colors.textMuted }}>
-                  We sent a 6-digit code to <Text style={{ color: colors.text, fontWeight: '600' }}>{email}</Text>
-                  {isMockAuth ? '  (demo mode: any 6 digits work)' : ''}
-                </Text>
+                {!isMockAuth && isDemoEmail(email) ? (
+                  <Text style={{ fontSize: 13, color: colors.textMuted, lineHeight: 19 }}>
+                    <Text style={{ color: colors.text, fontWeight: '600' }}>{email}</Text> is a demo account, so no email was sent.
+                    Get its code with scripts/login-code.ts in apps/api.
+                  </Text>
+                ) : (
+                  <Text style={{ fontSize: 13, color: colors.textMuted, lineHeight: 19 }}>
+                    We sent a sign-in email to <Text style={{ color: colors.text, fontWeight: '600' }}>{email}</Text>.
+                    {isMockAuth
+                      ? '  (demo mode: any 6 digits work)'
+                      : ' Enter the 6-digit code from it, or open the email on this phone and tap its link.'}
+                  </Text>
+                )}
                 <TextInput
                   value={code}
                   onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
@@ -106,10 +130,16 @@ export default function Login() {
                   onSubmitEditing={onVerify}
                 />
                 <Button title="Verify and sign in" onPress={onVerify} loading={busy} />
-                <Button title="Use a different email" variant="ghost" onPress={() => { setStep('email'); setCode(''); }} />
+                <Button
+                  title={resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+                  variant="ghost"
+                  onPress={onSend}
+                  disabled={busy || resendIn > 0}
+                />
+                <Button title="Use a different email" variant="ghost" onPress={() => { setStep('email'); setCode(''); setError(null); }} />
               </>
             )}
-            {error ? <Text style={{ color: colors.danger, fontSize: 13 }}>{error}</Text> : null}
+            {shownError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: 13 }}>{shownError}</Text> : null}
           </Card>
 
           {canBio ? (

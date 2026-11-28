@@ -24,6 +24,18 @@ npx expo start --tunnel ngrok     # scan the QR with Expo Go
 - Expo Go from the stores only runs the **latest** SDK (58). If it says the project is incompatible, run `npx expo install expo@latest && npx expo install --fix`.
 - Before pushing, check: `npx tsc --noEmit` and `npx expo-doctor`.
 
+## Email sign-in
+
+With Supabase keys in `.env`, sign-in emails a 6-digit code (`app/login.tsx`, `lib/auth.tsx`). The same email has a link that opens the app and signs in. The web app (`apps/web`) uses the same flow. It depends on three settings in the Supabase dashboard, already set on the shared project:
+
+- **Authentication → Emails → SMTP Settings**: a custom SMTP sender. Supabase's built-in sender only delivers to the project's team members, a few emails an hour, and its templates can't be edited.
+- **Authentication → Emails → Templates**: "Magic link or OTP" and "Confirm sign up" include `{{ .Token }}`. The default templates contain only a link.
+- **Authentication → URL Configuration → Redirect URLs**: `teamforge://**` and `exp://**`. Supabase refuses links to a bare IP address, so in Expo Go on LAN (`exp://192.168.x.x`) type the code; through a tunnel the link works too.
+
+Demo accounts (`@demo.teamforge.app`) can't receive email, so the app sends none for them. Tap "Send login code", then print a code in `apps/api`: `npx tsx --env-file=.env scripts/login-code.ts aarav.sharma@demo.teamforge.app`. Don't send codes to other made-up addresses: bounces hurt the sender's reputation.
+
+Tests for the link parsing and error messages: `node --experimental-strip-types --test tests/email-login.test.mjs`.
+
 ## Publish a new version to the team link (EAS Update)
 
 The team link always opens the latest update on the `preview` channel of the Expo project `@aniketoreo/teamforge`. To publish:

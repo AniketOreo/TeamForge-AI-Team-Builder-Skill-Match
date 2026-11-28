@@ -1,10 +1,12 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
+import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
 import { USE_MOCKS } from './config';
 import { supabase } from './supabase';
 import { authenticate, isBiometricUnlockEnabled, setBiometricUnlockEnabled } from './biometrics';
+import { isDemoEmail, readEmailLink } from './email-login';
 import { beginTrust, demoPolicy, remainingTrust, standardPolicy } from './trust-policy';
 
 /**
@@ -24,8 +26,11 @@ export interface AuthSession {
 interface AuthCtx {
   status: AuthStatus;
   session: AuthSession | null;
-  sendCode: (email: string) => Promise<void>;
+  /** useBiometrics is remembered for a sign-in that arrives through the email link instead of the code */
+  sendCode: (email: string, useBiometrics?: boolean) => Promise<void>;
   verifyCode: (email: string, code: string, useBiometrics: boolean) => Promise<void>;
+  /** Set when the app was opened from an expired or broken sign-in link */
+  linkError: string | null;
   unlock: () => Promise<boolean>;
   canUnlockWithBiometrics: boolean;
   configureBiometrics: (enabled: boolean) => Promise<void>;
@@ -60,6 +65,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [foreground, setForeground] = useState(active.current);
   const trust = useRef<ReturnType<typeof beginTrust> | null>(null);
   const prompting = useRef(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const linkBiometrics = useRef<boolean | null>(null);
+  const handledLinks = useRef(new Set<string>());
 
   const openTrust = useCallback(() => {
     trust.current = beginTrust(Date.now());
@@ -151,9 +159,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  const sendCode = useCallback(async (email: string) => {
+  const finishSignIn = useCallback(async (verified: AuthSession, useBiometrics: boolean) => {
+    const enabled = useBiometrics && await authenticate('Enable biometric unlock').catch(() => false);
+    await setBiometricUnlockEnabled(verified.userId, enabled);
+    setCanUnlock(enabled);
+    setSession(verified);
+    setLinkError(null);
+    openTrust();
+  }, [openTrust]);
+
+  const sendCode = useCallback(async (email: string, useBiometrics = false) => {
     if (!supabase) return; // mock: any code works
-    const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+    // Demo accounts can't receive email (it would bounce): get their code from apps/api/scripts/login-code.ts
+    if (isDemoEmail(email)) return;
+    linkBiometrics.current = useBiometrics;
+    setLinkError(null);
+    // The link in the email comes back to the app (teamforge://login, or exp://…/--/login in Expo Go).
+    // Supabase only honours it if it matches Auth → URL Configuration → Redirect URLs; otherwise it uses the Site URL.
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: true, emailRedirectTo: Linking.createURL('login') },
+    });
     if (error) throw error;
   }, []);
 
@@ -166,12 +192,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } else {
       await SecureStore.setItemAsync(MOCK_KEY, email);
     }
-    const enabled = useBiometrics && await authenticate('Enable biometric unlock').catch(() => false);
-    await setBiometricUnlockEnabled(verified.userId, enabled);
-    setCanUnlock(enabled);
-    setSession(verified);
-    openTrust();
-  }, [openTrust]);
+    await finishSignIn(verified, useBiometrics);
+  }, [finishSignIn]);
+
+  // Sign in from the link in the email, whether it cold-starts the app or arrives while it is open
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    let cancelled = false;
+    const handle = async (url: string | null) => {
+      const link = url ? readEmailLink(url) : null;
+      if (!url || !link || handledLinks.current.has(url) || cancelled) return;
+      handledLinks.current.add(url);
+      if (link.kind === 'error') return setLinkError(link.message);
+      const { data, error } = link.kind === 'session'
+        ? await client.auth.setSession({ access_token: link.accessToken, refresh_token: link.refreshToken })
+        : await client.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type });
+      if (cancelled) return;
+      if (error || !data.session) {
+        setLinkError('That sign-in link has expired or was already used. Ask for a new code.');
+        return;
+      }
+      const verified = toAuthSession(data.session);
+      // Keep the choice from the login screen; after a cold start keep the stored preference
+      const useBiometrics = linkBiometrics.current ?? await isBiometricUnlockEnabled(verified.userId);
+      await finishSignIn(verified, useBiometrics);
+    };
+    const run = (url: string | null) => {
+      handle(url).catch(() => {
+        if (!cancelled) setLinkError('That sign-in link did not work. Ask for a new code.');
+      });
+    };
+    void Linking.getInitialURL().then(run);
+    const sub = Linking.addEventListener('url', ({ url }) => run(url));
+    return () => { cancelled = true; sub.remove(); };
+  }, [finishSignIn]);
 
   const unlock = useCallback(async () => {
     if (!savedSession || !active.current || prompting.current) return false;
@@ -216,10 +271,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [checkTrust, savedSession]);
 
   const value = useMemo(
-    () => ({ status, session: status === 'signedIn' ? savedSession : null, sendCode, verifyCode,
+    () => ({ status, session: status === 'signedIn' ? savedSession : null, sendCode, verifyCode, linkError,
       unlock, signOut, canUnlockWithBiometrics, configureBiometrics, markActivity, warningSeconds, foreground }),
-    [status, savedSession, sendCode, verifyCode, unlock, signOut, canUnlockWithBiometrics, configureBiometrics,
-      markActivity, warningSeconds, foreground],
+    [status, savedSession, sendCode, verifyCode, linkError, unlock, signOut, canUnlockWithBiometrics,
+      configureBiometrics, markActivity, warningSeconds, foreground],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

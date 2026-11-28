@@ -1,10 +1,10 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
 import { useAuth } from '@/lib/auth';
-import { buildBootScript, buildDispatchScript, parseWebToNative, type NativeToWeb, type WebToNative } from '@/lib/bridge';
+import { buildBootScript, buildDispatchScript, parseWebToNative, webActivityScript, type NativeToWeb, type WebToNative } from '@/lib/bridge';
 import { config } from '@/lib/config';
 import { haptic } from '@/lib/haptics';
 import { useOnline } from '@/lib/network';
@@ -22,13 +22,24 @@ interface Props {
   onWebMessage?: (msg: WebToNative) => void;
 }
 
+function sameWebOrigin(value: string) {
+  try {
+    const target = new URL(value);
+    const expected = new URL(config.webUrl);
+    return (target.protocol === 'https:' || (__DEV__ && target.protocol === 'http:'))
+      && target.origin === expected.origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The hybrid core: hosts a page of the Next.js app, hands it the session and theme,
  * and turns its bridge messages into native actions.
  */
 export const AppWebView = forwardRef<AppWebViewHandle, Props>(function AppWebView({ path, onWebMessage }, ref) {
   const webRef = useRef<WebView<{}>>(null);
-  const { session, signOut } = useAuth();
+  const { session, signOut, markActivity, foreground } = useAuth();
   const { mode, colors } = useTheme();
   const online = useOnline();
   const router = useRouter();
@@ -43,7 +54,7 @@ export const AppWebView = forwardRef<AppWebViewHandle, Props>(function AppWebVie
 
   // Boot script is computed once per mount; later changes are pushed as messages
   const boot = useMemo(
-    () => buildBootScript({ accessToken: session?.accessToken ?? null, refreshToken: session?.refreshToken ?? null, theme: mode }),
+    () => buildBootScript({ accessToken: session?.accessToken ?? null, theme: mode }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
@@ -52,9 +63,17 @@ export const AppWebView = forwardRef<AppWebViewHandle, Props>(function AppWebVie
   useEffect(() => { if (ready) send({ type: 'NETWORK', online }); }, [online, ready, send]);
   useEffect(() => {
     if (!ready) return;
-    if (session) send({ type: 'AUTH', accessToken: session.accessToken, refreshToken: session.refreshToken });
+    if (session) {
+      send({ type: 'UNLOCKED' });
+      send({ type: 'AUTH', accessToken: session.accessToken });
+    }
     else send({ type: 'SIGNED_OUT' });
   }, [session?.accessToken, ready, send]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useLayoutEffect(() => {
+    const view = webRef.current;
+    return () => { view?.injectJavaScript(buildDispatchScript({ type: 'LOCK' })); };
+  }, [failed]);
 
   // Android back button navigates inside the web page first
   useFocusEffect(
@@ -72,12 +91,15 @@ export const AppWebView = forwardRef<AppWebViewHandle, Props>(function AppWebVie
 
   const onMessage = useCallback(
     (e: WebViewMessageEvent) => {
-      if (!e.nativeEvent.url.startsWith(config.webUrl)) return; // only trust our own origin
+      if (!foreground || !sameWebOrigin(e.nativeEvent.url)) return;
       const msg = parseWebToNative(e.nativeEvent.data);
       if (!msg) return;
       switch (msg.type) {
         case 'READY':
           setReady(true);
+          break;
+        case 'ACTIVITY':
+          markActivity();
           break;
         case 'OPEN_QR_SCAN':
           router.push('/qr-scan');
@@ -100,16 +122,16 @@ export const AppWebView = forwardRef<AppWebViewHandle, Props>(function AppWebVie
       }
       onWebMessage?.(msg);
     },
-    [router, signOut, onWebMessage],
+    [foreground, markActivity, router, signOut, onWebMessage],
   );
 
   const allowNavigation = useCallback((req: WebViewNavigation) => {
-    if (req.url.startsWith(config.webUrl) || req.url.startsWith('about:')) return true;
-    Linking.openURL(req.url).catch(() => {});
+    if (sameWebOrigin(req.url) || req.url === 'about:blank') return true;
+    if (/^https?:\/\//i.test(req.url)) Linking.openURL(req.url).catch(() => {});
     return false;
   }, []);
 
-  if (!config.webUrl) {
+  if (!sameWebOrigin(config.webUrl)) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.bg }}>
         <EmptyState
@@ -139,6 +161,7 @@ export const AppWebView = forwardRef<AppWebViewHandle, Props>(function AppWebVie
       ref={webRef}
       source={{ uri: `${config.webUrl}${path}` }}
       injectedJavaScriptBeforeContentLoaded={boot}
+      injectedJavaScript={webActivityScript}
       onMessage={onMessage}
       onLoadEnd={() => setReady(true)}
       onError={() => setFailed(true)}
@@ -152,8 +175,8 @@ export const AppWebView = forwardRef<AppWebViewHandle, Props>(function AppWebVie
           <ActivityIndicator color={colors.primary} />
         </View>
       )}
-      cacheEnabled
-      cacheMode="LOAD_CACHE_ELSE_NETWORK"
+      incognito
+      cacheEnabled={false}
       pullToRefreshEnabled
       setSupportMultipleWindows={false}
       allowsBackForwardNavigationGestures

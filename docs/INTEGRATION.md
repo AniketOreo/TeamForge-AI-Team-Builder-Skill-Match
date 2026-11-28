@@ -24,8 +24,8 @@ supabase/     Postgres schema, RLS, RPCs        ─┘
 Contract: `packages/shared/src/bridge.ts`. The web helper: `packages/shared/src/web-bridge.ts`.
 
 **What the native shell does for the web app**
-- Before your JS runs it sets `window.__TF_NATIVE__ = { accessToken, refreshToken, theme, platform, appVersion }` and `document.documentElement.dataset.theme`.
-- It sends `AUTH` whenever the token refreshes, `THEME` when the user switches theme, `NETWORK` on connectivity changes, `NAVIGATE` when a push notification is tapped, and `VOICE_RESULT` with speech-to-text from the mic button.
+- Before your JS runs it sets `window.__TF_NATIVE__ = { accessToken, theme, platform, appVersion }` and `document.documentElement.dataset.theme`. Keep the access token in memory. The refresh token stays in the Expo app.
+- It sends `AUTH` when the token refreshes, `UNLOCKED` when a session is handed to the page, and a best-effort `LOCK` before the WebView unmounts. It also sends `THEME`, `NETWORK`, `NAVIGATE`, and `VOICE_RESULT`.
 
 **What the web app must do (≈20 lines)**: put this in a client provider at the root of `apps/web`:
 
@@ -34,16 +34,21 @@ Contract: `packages/shared/src/bridge.ts`. The web helper: `packages/shared/src/
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { getNativeBoot, onNativeMessage, postToNative } from '@teamforge/shared/web-bridge';
-import { supabase } from '@/lib/supabase';
+// Keep the bearer token in memory and pass it to API fetches or to a
+// Supabase client created with an accessToken callback.
+let nativeAccessToken: string | null = null;
 
 export function NativeBridge() {
   const router = useRouter();
   useEffect(() => {
     const boot = getNativeBoot();                     // null in a normal browser
-    if (boot?.accessToken) supabase.auth.setSession({ access_token: boot.accessToken, refresh_token: boot.refreshToken! });
+    nativeAccessToken = boot?.accessToken ?? null;
     const off = onNativeMessage((msg) => {
-      if (msg.type === 'AUTH') supabase.auth.setSession({ access_token: msg.accessToken, refresh_token: msg.refreshToken });
-      if (msg.type === 'SIGNED_OUT') supabase.auth.signOut();
+      if (msg.type === 'AUTH') nativeAccessToken = msg.accessToken;
+      if (msg.type === 'SIGNED_OUT' || msg.type === 'LOCK') {
+        nativeAccessToken = null;
+        // Clear user-specific UI and in-memory query caches here.
+      }
       if (msg.type === 'THEME') document.documentElement.dataset.theme = msg.mode;
       if (msg.type === 'NAVIGATE') router.push(msg.path);
       if (msg.type === 'VOICE_RESULT') window.dispatchEvent(new CustomEvent('tf:voice', { detail: msg.text }));
@@ -60,6 +65,7 @@ export function NativeBridge() {
 | Message | Native result |
 |---|---|
 | `READY` | Shell starts sending THEME / AUTH / NETWORK |
+| `ACTIVITY` | Extends the idle window. The shell injects listeners that emit this at most every two seconds. |
 | `HAPTIC { kind }` | Vibration feedback (use `success` on Approve) |
 | `ACTION_APPROVED { actionId }` | Success haptic |
 | `OPEN_QR_SCAN` | Opens the native camera scanner |
@@ -72,7 +78,7 @@ export function NativeBridge() {
 
 **Theme**: style dark mode with `[data-theme="dark"]` (Tailwind: `darkMode: ['selector', '[data-theme="dark"]']`). Brand blue is `#1D4ED8` (light) / `#3B82F6` (dark), so native and web look like one app.
 
-**Security**: the shell only loads URLs starting with `EXPO_PUBLIC_WEB_URL` and ignores messages from any other origin. Other links open in the system browser.
+**Security**: the shell compares the parsed origin with `EXPO_PUBLIC_WEB_URL`. External HTTP(S) links open in the system browser. Use HTTPS outside development.
 
 ## 2. Web routes the mobile app opens
 

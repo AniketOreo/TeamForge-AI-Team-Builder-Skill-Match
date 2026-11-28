@@ -12,9 +12,25 @@ export function buildBootScript(boot: Omit<NativeBoot, 'platform' | 'appVersion'
     appVersion: config.appVersion,
   };
   return `window.${NATIVE_BOOT_GLOBAL} = ${JSON.stringify(payload)};
-document.documentElement.dataset.theme = ${JSON.stringify(boot.theme)};
+if (document.documentElement) document.documentElement.dataset.theme = ${JSON.stringify(boot.theme)};
 true;`;
 }
+
+export const webActivityScript = `(function () {
+  if (window.__tfActivityBound) return;
+  window.__tfActivityBound = true;
+  var last = -Infinity;
+  function activity(event) {
+    var now = performance.now();
+    if (!event.isTrusted || now - last < 2000) return;
+    last = now;
+    window.ReactNativeWebView?.postMessage(JSON.stringify({type:'ACTIVITY'}));
+  }
+  ['pointerdown', 'keydown', 'scroll'].forEach(function (name) {
+    window.addEventListener(name, activity, {capture:true, passive:true});
+  });
+})();
+true;`;
 
 /** JS to inject into the page so it receives a NativeToWeb message as a window 'message' event. */
 export function buildDispatchScript(msg: NativeToWeb): string {

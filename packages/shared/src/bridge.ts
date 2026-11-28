@@ -10,7 +10,6 @@ export type ThemeMode = 'light' | 'dark';
 /** Data the native shell injects before the web page's own JS runs. */
 export interface NativeBoot {
   accessToken: string | null;
-  refreshToken: string | null;
   theme: ThemeMode;
   platform: 'ios' | 'android';
   appVersion: string;
@@ -21,7 +20,9 @@ export const NATIVE_BOOT_GLOBAL = '__TF_NATIVE__';
 
 // ---------- Native -> Web ----------
 export type NativeToWeb =
-  | { type: 'AUTH'; accessToken: string; refreshToken: string }
+  | { type: 'AUTH'; accessToken: string }
+  | { type: 'LOCK' }
+  | { type: 'UNLOCKED' }
   | { type: 'SIGNED_OUT' }
   | { type: 'THEME'; mode: ThemeMode }
   | { type: 'NAVIGATE'; path: string }
@@ -34,6 +35,7 @@ export type HapticKind = 'success' | 'warning' | 'error' | 'light';
 
 export type WebToNative =
   | { type: 'READY' }
+  | { type: 'ACTIVITY' }
   | { type: 'OPEN_QR_SCAN' }
   | { type: 'SHOW_TEAM'; teamId: string }
   | { type: 'START_VOICE' }
@@ -45,15 +47,16 @@ export type WebToNative =
   | { type: 'LOGOUT' };
 
 const NATIVE_TYPES = new Set<NativeToWeb['type']>([
-  'AUTH', 'SIGNED_OUT', 'THEME', 'NAVIGATE', 'VOICE_RESULT', 'TEAM_JOINED', 'NETWORK',
+  'AUTH', 'LOCK', 'UNLOCKED', 'SIGNED_OUT', 'THEME', 'NAVIGATE', 'VOICE_RESULT', 'TEAM_JOINED', 'NETWORK',
 ]);
 const WEB_TYPES = new Set<WebToNative['type']>([
-  'READY', 'OPEN_QR_SCAN', 'SHOW_TEAM', 'START_VOICE', 'STOP_VOICE', 'HAPTIC',
+  'READY', 'ACTIVITY', 'OPEN_QR_SCAN', 'SHOW_TEAM', 'START_VOICE', 'STOP_VOICE', 'HAPTIC',
   'OPEN_PROFILE', 'OPEN_EXTERNAL', 'ACTION_APPROVED', 'LOGOUT',
 ]);
 
 function parse(raw: unknown): { type?: unknown } | null {
   try {
+    if (typeof raw === 'string' && raw.length > 100_000) return null;
     const v = typeof raw === 'string' ? JSON.parse(raw) : raw;
     return v && typeof v === 'object' ? (v as { type?: unknown }) : null;
   } catch {
@@ -64,11 +67,13 @@ function parse(raw: unknown): { type?: unknown } | null {
 /** Validate a message received by the native shell. Returns null if unknown. */
 export function parseWebToNative(raw: unknown): WebToNative | null {
   const v = parse(raw);
+  if (v?.type === 'ACTIVITY' && Object.keys(v).length !== 1) return null;
   return v && WEB_TYPES.has(v.type as WebToNative['type']) ? (v as WebToNative) : null;
 }
 
 /** Validate a message received by the web app. Returns null if unknown. */
 export function parseNativeToWeb(raw: unknown): NativeToWeb | null {
   const v = parse(raw);
+  if ((v?.type === 'LOCK' || v?.type === 'UNLOCKED') && Object.keys(v).length !== 1) return null;
   return v && NATIVE_TYPES.has(v.type as NativeToWeb['type']) ? (v as NativeToWeb) : null;
 }

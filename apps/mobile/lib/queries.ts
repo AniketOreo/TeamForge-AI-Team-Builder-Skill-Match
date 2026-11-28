@@ -1,30 +1,39 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { useAuth } from './auth';
 
 export const qk = {
-  profile: ['profile'] as const,
-  team: ['team'] as const,
+  profile: (userId: string | null) => ['profile', userId] as const,
+  team: (userId: string | null) => ['team', userId] as const,
 };
 
-export const useProfile = () => useQuery({ queryKey: qk.profile, queryFn: () => api.getMyProfile() });
+export function useProfile() {
+  const { session } = useAuth();
+  return useQuery({ queryKey: qk.profile(session?.userId ?? null), queryFn: () => api.getMyProfile(), enabled: !!session });
+}
 
-export const useTeam = () => useQuery({ queryKey: qk.team, queryFn: () => api.getMyTeam() });
+export function useTeam() {
+  const { session } = useAuth();
+  return useQuery({ queryKey: qk.team(session?.userId ?? null), queryFn: () => api.getMyTeam(), enabled: !!session });
+}
 
 export function useRefreshJoinCode() {
   const qc = useQueryClient();
+  const { session } = useAuth();
   return useMutation({
     mutationFn: (teamId: string) => api.refreshJoinCode(teamId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.team }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.team(session?.userId ?? null) }),
   });
 }
 
 export function useJoinTeam() {
   const qc = useQueryClient();
+  const { session } = useAuth();
   return useMutation({
     mutationFn: (code: string) => api.joinTeam(code),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.team });
-      qc.invalidateQueries({ queryKey: qk.profile });
+      qc.invalidateQueries({ queryKey: qk.team(session?.userId ?? null) });
+      qc.invalidateQueries({ queryKey: qk.profile(session?.userId ?? null) });
     },
   });
 }

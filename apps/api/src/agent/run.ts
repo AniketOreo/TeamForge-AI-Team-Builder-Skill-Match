@@ -9,7 +9,7 @@ import { retrieve } from './retriever.js';
 import { score } from './scorer.js';
 import type { Member, OptionKey, ScoredCandidate, TeamOption, TeamPick, TeamPlan, TraceStep } from './types.js';
 
-type Input = { userId: string; db: Db; message: string; projectId?: string; teamId?: string };
+type Input = { userId: string; db: Db; message: string; projectId?: string; teamId?: string; exclude?: string[] };
 
 /**
  * The concierge: guard → plan → retrieve → score → compose 3 options → select → draft → propose.
@@ -31,7 +31,7 @@ export async function runConcierge(input: Input) {
     const { data } = await input.db.from('projects').select('id').eq('id', input.projectId).maybeSingle();
     if (!data) throw new HttpError(404, 'Project not found');
   }
-  const exclude = [input.userId];
+  const exclude = [input.userId, ...(input.exclude ?? [])];
   if (input.teamId) {
     const { data: members } = await admin.from('team_members').select('user_id').eq('team_id', input.teamId);
     if (!members?.some((m: any) => m.user_id === input.userId)) throw new HttpError(403, 'You are not on that team');

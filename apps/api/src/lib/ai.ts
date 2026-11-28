@@ -104,8 +104,23 @@ export async function generateStructured<T>(opts: {
   schema: z.ZodType<T>;
   instructions: string;
   prompt: string;
+  /** base64 images (e.g. a photo of a project brief); providers without vision fail over to the next */
+  images?: { data: string; mediaType: string }[];
   maxRetries?: number;
 }): Promise<AiResult<T> | null> {
+  const input = opts.images?.length
+    ? {
+        messages: [
+          {
+            role: 'user' as const,
+            content: [
+              { type: 'text' as const, text: opts.prompt },
+              ...opts.images.map((img) => ({ type: 'file' as const, data: img.data, mediaType: img.mediaType })),
+            ],
+          },
+        ],
+      }
+    : { prompt: opts.prompt };
   for (const p of chain) {
     if ((coolUntil.get(p) ?? 0) > Date.now()) continue;
     try {
@@ -114,7 +129,7 @@ export async function generateStructured<T>(opts: {
         model: models.get(p)![opts.tier],
         maxRetries: opts.maxRetries ?? 1,
         instructions: opts.instructions,
-        prompt: opts.prompt,
+        ...input,
         output: Output.object({ schema: opts.schema }),
       });
       if (p !== primaryProvider) aiStats.fallbacks++;

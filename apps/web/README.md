@@ -21,7 +21,9 @@ npm run dev              # http://localhost:5173
 Keep the API running (`npm run dev` in `apps\api`). The API only accepts browser calls from the origins in its
 `WEB_ORIGINS`, which defaults to `http://localhost:5173`, so the dev server uses that port strictly.
 
-Sign in with a demo student, e.g. `aarav.sharma@demo.teamforge.app` and the `SEED_PASSWORD` from `apps/api/.env`.
+Sign in with your email: you get a 6-digit code, the same as in the mobile app (Supabase setup in
+[Email sign-in](../mobile/README.md#email-sign-in)). For a demo student, choose **Sign in with a password instead** and use
+`aarav.sharma@demo.teamforge.app` with the `SEED_PASSWORD` from `apps/api/.env`; demo addresses can't receive email.
 
 ## Screens
 

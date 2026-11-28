@@ -17,13 +17,14 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 export function Button({
-  title, onPress, variant = 'primary', icon, loading, style, accessibilityLabel,
+  title, onPress, variant = 'primary', icon, loading, disabled, style, accessibilityLabel,
 }: {
   title: string;
   onPress?: () => void;
   variant?: Variant;
   icon?: IconName;
   loading?: boolean;
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 }) {
@@ -32,12 +33,14 @@ export function Button({
   const fg = variant === 'primary' ? colors.primaryText : variant === 'danger' ? colors.danger : colors.text;
   return (
     <Pressable
-      onPress={loading ? undefined : onPress}
+      onPress={loading || disabled ? undefined : onPress}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={{ disabled: !!disabled, busy: !!loading }}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: bg, borderColor: variant === 'primary' || variant === 'ghost' ? 'transparent' : colors.borderStrong, opacity: pressed ? 0.85 : 1 },
+        { backgroundColor: bg, borderColor: variant === 'primary' || variant === 'ghost' ? 'transparent' : colors.borderStrong, opacity: disabled ? 0.5 : pressed ? 0.85 : 1 },
         style,
       ]}
     >

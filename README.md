@@ -126,65 +126,13 @@ All shared types live in `packages/shared` (bridge messages, API shapes, DB rows
 
 ## 🧭 User flow
 
-```mermaid
-flowchart TD
-  A(["Open TeamForge"]) --> B{"Signed in?"}
-  B -->|"no"| C["Email + 6-digit code"]
-  B -->|"yes"| D["Biometric unlock"]
-  C --> E["Home tabs"]
-  D --> E
-  E --> P["Profile: skills, levels,<br/>free days, bio"]
-  E --> F["Discover: search and filter projects"]
-  E --> G["Concierge: type or speak a goal"]
-  F -->|"Find teammates"| G
-
-  G --> H["Agent run<br/>live timeline"]
-  H --> I{"Goal clear?"}
-  I -->|"no, ask once"| J["Answer one question"]
-  J --> H
-  I -->|"yes"| K["3 team options<br/>scores + cited reasons"]
-  K --> L{"Happy with an option?"}
-  L -->|"swap a member (max 3)"| K
-  L -->|"refine in words"| H
-  L -->|"pick"| M["Drafted invites + team name"]
-  M --> N{"Approve?"}
-  N -->|"edit"| M
-  N -->|"reject"| G
-  N -->|"approve with biometrics"| O["Team created + invites sent<br/>exactly once"]
-
-  O --> Q["Invitee gets a push"]
-  Q --> R{"Invitee"}
-  R -->|"accepts"| S["Joins the team"]
-  R -->|"scans the team QR"| S
-  R -->|"declines or expires"| T["Follow-up agent proposes<br/>the next best person"]
-  T --> N
-  S --> U(["Team tab updates<br/>owner gets a push"])
-```
+![TeamForge AI user flow: from idea to a team, in 10 steps](docs/images/user-flow.png)
 
 **What the user always sees:** why each person was suggested (evidence ids you can tap), which provider answered (*Gemini · 1.2 s*, *fallback: Groq*, *offline mode*), and every action as a card that does nothing until approved.
 
 ---
 
 ## 🤖 The agent: bounded and explainable
-
-```mermaid
-flowchart TD
-  G["guard_input<br/>sanitize · injection check · rate limit"] --> L["load_context<br/>profile · skills · availability · project · team"]
-  L --> P["plan<br/>roles, team size, domain (smart model)"]
-  P --> C{"clarify?"}
-  C -->|"needs info, at most once"| Q(["interrupt: question"])
-  Q -.->|"answer"| P
-  C -->|"ok"| S["scout<br/>search + score per role, in parallel"]
-  S --> M["compose<br/>3 team options (deterministic)"]
-  M --> K["critique<br/>checks + explanation (fast model)<br/>+ citation verifier"]
-  K --> SEL{"select"}
-  SEL --> I(["interrupt: pick an option or swap"])
-  I -.->|"swap (max 3)"| K
-  I -.->|"pick"| D["draft<br/>invites + team name (fast model)"]
-  D --> PR["propose<br/>pending agent_actions"]
-  PR --> A(["interrupt: user approves → executor"])
-  R["refine<br/>tool loop over state only"] --> M
-```
 
 **The LLM writes language; code decides.** Planning, explanations, drafts and refinement use a model. Matching, scoring and team composition are deterministic, so they're testable and explainable. Every node has a non-LLM fallback, so the whole flow also works with `LLM_PROVIDER=none`.
 
@@ -245,44 +193,13 @@ sequenceDiagram
 
 ## 🗄 Data model
 
-```mermaid
-erDiagram
-  users ||--o{ user_skills : has
-  skills ||--o{ user_skills : names
-  users ||--o{ availability : has
-  users ||--o{ projects : owns
-  projects ||--o{ teams : has
-  teams ||--o{ team_members : has
-  users ||--o{ team_members : joins
-  users ||--o{ agent_runs : starts
-  agent_runs ||--o{ agent_steps : logs
-  agent_runs ||--o{ agent_actions : proposes
-  agent_actions ||--o| invites : "executes into"
-  agent_actions ||--o| messages : "executes into"
-  teams ||--o{ invites : has
-  users ||--o{ invites : receives
-  users ||--o| push_tokens : has
-```
-
-`agent_events`, `eval_runs` and `eval_results` stand alone. Embeddings are `vector(1536)` with HNSW indexes; each row records the model that produced it, so vectors from different models are never compared.
+Core tables: `users`, `skills`, `user_skills`, `availability`, `projects`, `teams`, `team_members`, `invites`, `messages`, `push_tokens`. Agent tables: `agent_runs` (one per goal), `agent_steps` (the timeline) and `agent_actions` (proposals waiting for approval). `agent_events`, `eval_runs` and `eval_results` stand alone. Embeddings are `vector(1536)` with HNSW indexes; each row records the model that produced it, so vectors from different models are never compared.
 
 ---
 
 ## 🔔 Events and the follow-up agent
 
-```mermaid
-flowchart LR
-  T["Triggers on team_members<br/>and invites"] --> E[("agent_events<br/>outbox")]
-  E -->|"pg_net POST"| P["/api/events/process"]
-  C["pg_cron<br/>every minute"] -->|"sweep + retry"| P
-  P --> H{"event"}
-  H -->|"invite_created"| P1["push the invitee"]
-  H -->|"member_joined"| P2["push the owner"]
-  H -->|"invite_declined /<br/>invite_expired"| F["follow-up agent:<br/>next best person,<br/>new pending invite"]
-  F --> P3["push the requester:<br/>approval needed"]
-```
-
-The outbox is a Postgres table with retries and exponential backoff, so a network problem never blocks the user's write. Pending actions and invites expire on a schedule. The follow-up agent is idempotent, stops when the team is full, and still needs the requester's approval.
+Database triggers write `agent_events` (invite created, member joined, invite declined or expired); `pg_net` calls the events endpoint and `pg_cron` sweeps and retries. The outbox is a Postgres table with retries and exponential backoff, so a network problem never blocks the user's write. Pending actions and invites expire on a schedule. The follow-up agent is idempotent, stops when the team is full, and still needs the requester's approval.
 
 ---
 

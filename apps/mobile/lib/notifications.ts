@@ -19,7 +19,7 @@ Notifications.setNotificationHandler({
   }),
 });
 
-/** Ask permission, get the Expo push token and save it to users.push_token. */
+/** Ask permission, get the Expo push token and save it to push_tokens. */
 export async function registerForPush(): Promise<string | null> {
   try {
     if (!Device.isDevice || (isExpoGo && Platform.OS === 'android')) return null;

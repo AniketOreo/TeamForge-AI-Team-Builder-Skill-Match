@@ -1,4 +1,4 @@
-import type { MemberStatus, Profile, Team } from '@teamforge/shared';
+import type { MemberStatus, Profile, Team, TeamMember } from '@teamforge/shared';
 import { supabase } from '../supabase';
 import type { MobileApi } from './types';
 
@@ -68,16 +68,17 @@ export const supabaseApi: MobileApi = {
 
     const t = await db
       .from('teams')
-      .select('id, name, join_code, join_code_expires_at, projects(title, domain, owner_id), team_members(user_id, role, users(full_name))')
+      .select('id, name, created_by, join_code, join_code_expires_at, projects(title, domain, owner_id), team_members(user_id, role, users(full_name))')
       .eq('id', teamId)
       .single();
     if (t.error) throw t.error;
 
     const row: any = t.data;
     const project = Array.isArray(row.projects) ? row.projects[0] : row.projects;
-    const members = (row.team_members ?? []).map((m: any) => {
+    const ownerId: string | undefined = row.created_by ?? project?.owner_id; // agent-made teams may have no project
+    const members: TeamMember[] = (row.team_members ?? []).map((m: any) => {
       const u = Array.isArray(m.users) ? m.users[0] : m.users;
-      const status: MemberStatus = m.user_id === project?.owner_id ? 'owner' : 'joined';
+      const status: MemberStatus = m.user_id === ownerId ? 'owner' : 'joined';
       return {
         userId: m.user_id,
         fullName: m.user_id === id ? `${u?.full_name ?? 'You'} (you)` : u?.full_name ?? 'Member',
@@ -85,7 +86,16 @@ export const supabaseApi: MobileApi = {
         status,
       };
     });
-    // TODO(backend): include pending invites (agent_actions type=send_invite, status=executed) as 'invited'
+    // Invites sent from this team that are still waiting (RLS: the inviter and invitee can read them)
+    const inv = await db
+      .from('team_invites')
+      .select('invitee_id, role, users!team_invites_invitee_id_fkey(full_name)')
+      .eq('team_id', teamId)
+      .eq('status', 'pending');
+    for (const i of (inv.data ?? []) as any[]) {
+      const u = Array.isArray(i.users) ? i.users[0] : i.users;
+      members.push({ userId: i.invitee_id, fullName: u?.full_name ?? 'Invited', role: i.role ?? 'Member', status: 'invited' });
+    }
     return {
       id: row.id,
       name: row.name ?? project?.title ?? 'My team',
@@ -112,7 +122,8 @@ export const supabaseApi: MobileApi = {
 
   async savePushToken(token) {
     const id = await myId();
-    const { error } = await client().from('users').update({ push_token: token }).eq('id', id);
+    // Tokens live in their own table so other users can't read them (users rows are visible to everyone signed in)
+    const { error } = await client().from('push_tokens').upsert({ user_id: id, token, updated_at: new Date().toISOString() });
     if (error) throw error;
   },
 };

@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import { api, errorText } from '../lib/api';
+import { supabase } from '../lib/supabase';
+import type { AgentAction, AgentResult } from '../lib/types';
+import { ApprovalSlip } from '../components/ApprovalSlip';
+import { PersonRow } from '../components/PersonRow';
+import { Button, Notice } from '../components/ui';
+import { VOICE_EVENT } from '../lib/native';
+
+const SUGGESTIONS = [
+  'Build my team for a fintech hack: React, backend and a pitcher, free weekends',
+  'I need an ML person and a designer for a health app',
+  'Find a Flutter or React Native dev who is free on Saturdays',
+];
+
+export function Concierge() {
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<AgentResult | null>(null);
+  const [actions, setActions] = useState<AgentAction[]>([]);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+
+  // Cards waiting from earlier sessions stay visible after a refresh.
+  useEffect(() => {
+    supabase
+      .from('agent_actions')
+      .select('id, type, status, reason, payload, depends_on, result, error, created_at')
+      .eq('status', 'pending')
+      .order('created_at')
+      .then(({ data }) => data && setActions((cur) => (cur.length ? cur : (data as AgentAction[]))));
+  }, []);
+
+  // Speech from the native mic button lands in the box, ready to edit or send.
+  useEffect(() => {
+    const onVoice = (e: Event) => {
+      const { text } = (e as CustomEvent<{ text: string }>).detail;
+      if (text) setMessage(text);
+    };
+    window.addEventListener(VOICE_EVENT, onVoice);
+    return () => window.removeEventListener(VOICE_EVENT, onVoice);
+  }, []);
+
+  async function ask(text = message) {
+    if (text.trim().length < 3) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<AgentResult>('/agent', { message: text.trim() });
+      setResult(r);
+      setFresh(new Set(r.actions.map((a) => a.id)));
+      setActions((cur) => [...r.actions, ...cur.filter((a) => !r.actions.some((n) => n.id === a.id))]);
+      setMessage('');
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const update = (a: AgentAction) => setActions((cur) => cur.map((x) => (x.id === a.id ? a : x)));
+  const blockedBy = (a: AgentAction) => {
+    const parent = a.depends_on && actions.find((x) => x.id === a.depends_on);
+    return parent && parent.status !== 'executed' ? String(parent.payload.name ?? 'Create team') : undefined;
+  };
+  const waiting = actions.filter((a) => a.status === 'pending').length;
+  const picks = result?.team.filter((t) => t.pick) ?? [];
+
+  return (
+    <div>
+      <header className="mb-5">
+        <h1 className="text-[28px] leading-tight font-extrabold">Who do you need?</h1>
+        <p className="mt-1 text-ink-soft">Describe your project and the people you are missing. The assistant suggests teammates, and nothing is sent until you approve it.</p>
+      </header>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask();
+        }}
+        className="rounded-2xl border-[1.5px] border-line bg-card p-3 focus-within:border-marker"
+      >
+        <label htmlFor="ask" className="sr-only">Your request</label>
+        <textarea
+          id="ask"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) ask();
+          }}
+          rows={3}
+          maxLength={1000}
+          placeholder="e.g. Fintech hack this weekend, I do design. Need React and backend."
+          className="w-full resize-none bg-transparent px-1 text-[17px] leading-snug outline-none placeholder:text-ink-soft/60"
+        />
+        <div className="flex items-center justify-end">
+          <Button type="submit" busy={busy} disabled={message.trim().length < 3}>
+            {busy ? 'Finding teammates…' : 'Find teammates'}
+          </Button>
+        </div>
+      </form>
+
+      {!result && !busy && (
+        <div className="mt-3 flex flex-col gap-2">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} onClick={() => ask(s)} className="rounded-xl border-[1.5px] border-dashed border-line px-3 py-2 text-left text-[15px] text-ink-soft hover:border-marker hover:text-ink">
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-4">
+          <Notice>{error}</Notice>
+        </div>
+      )}
+
+      {result && (
+        <section className="mt-7" aria-label="Suggested team">
+          <h2 className="text-[22px] font-bold">{result.plan.teamName}</h2>
+          <p className="mt-1 text-[15px] text-ink-soft">{result.plan.reasoning}</p>
+          {result.plan.unknownSkills.length > 0 && (
+            <p className="mt-2 text-[15px] text-ink-soft">No students list {result.plan.unknownSkills.join(', ')} yet, so those were skipped.</p>
+          )}
+          <div className="mt-3 divide-y divide-line rounded-2xl bg-card px-4">
+            {picks.length === 0 && <p className="py-4 text-ink-soft">Nobody fits yet. Try fewer required skills or other days.</p>}
+            {picks.map((t) => (
+              <PersonRow
+                key={t.role}
+                name={t.pick!.name}
+                role={t.role}
+                why={t.pick!.why}
+                score={t.pick!.score}
+                foundBy={t.pick!.foundBy}
+                extra={t.alternates.length > 0 && <p className="mt-2 text-[13px] text-ink-soft">Also good: {t.alternates.map((a) => a.name).join(', ')}</p>}
+              />
+            ))}
+          </div>
+          {!result.llmReview && <p className="mt-2 text-[13px] text-ink-soft">Ranked by skills and availability only; the AI review was unavailable.</p>}
+        </section>
+      )}
+
+      {actions.length > 0 && (
+        <section className="mt-8" aria-label="Actions waiting for approval">
+          <h2 className="text-[22px] font-bold">{waiting > 0 ? `${waiting} waiting for your approval` : 'All decided'}</h2>
+          <p className="mt-1 mb-3 text-[15px] text-ink-soft">
+            {waiting > 0 ? 'Edit anything before you approve. Approve the team first, then the invites.' : 'Invites you approved were sent. Replies show up in Inbox.'}
+          </p>
+          <div className="flex flex-col gap-4">
+            {actions.map((a) => (
+              <ApprovalSlip key={a.id} action={a} isNew={fresh.has(a.id)} blockedBy={blockedBy(a)} onChange={update} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

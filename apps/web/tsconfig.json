@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "types": [
+      "vite/client",
+      "node"
+    ],
+    "noEmit": true,
+    "paths": {
+      "@teamforge/shared": [
+        "../../packages/shared/src/index.ts"
+      ],
+      "@teamforge/shared/web-bridge": [
+        "../../packages/shared/src/web-bridge.ts"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "vite.config.ts",
+    "../../packages/shared/src/index.ts",
+    "../../packages/shared/src/web-bridge.ts"
+  ]
+}

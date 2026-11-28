@@ -7,6 +7,7 @@ import { ApprovalSlip } from '../components/ApprovalSlip';
 import { PersonRow } from '../components/PersonRow';
 import { Button, Notice } from '../components/ui';
 import { VOICE_EVENT } from '../lib/native';
+import { transcriptOf } from '../lib/speech';
 
 const SUGGESTIONS = [
   'Build my team for a fintech hack: React, backend and a pitcher, free weekends',
@@ -29,6 +30,7 @@ export function Concierge() {
   const pdfRef = useRef<HTMLInputElement>(null);
   const [pdf, setPdf] = useState<{ name: string; data: string } | null>(null);
   const Speech = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
+  const recRef = useRef<any>(null);
 
   // Cards waiting from earlier sessions stay visible after a refresh.
   useEffect(() => {
@@ -50,15 +52,33 @@ export function Concierge() {
     return () => window.removeEventListener(VOICE_EVENT, onVoice);
   }, []);
 
-  // Browser mic (the Expo shell has its own native mic, handled above)
+  // Stop the mic if the screen closes while it is listening.
+  useEffect(() => () => recRef.current?.abort(), []);
+
+  // Browser mic (the Expo shell has its own native mic, handled above).
+  // Each result event carries everything heard so far, so the box is rebuilt from what was typed
+  // before plus that, never appended to: repeated events can't write the same words twice.
   function listen() {
-    if (!Speech || listening) return;
+    if (!Speech) return;
+    if (recRef.current) return recRef.current.stop(); // second tap = done talking
+    const before = message.trim();
     const rec = new Speech();
+    recRef.current = rec; // set before start(), so a quick double tap can't open a second mic
     rec.lang = navigator.language || 'en-IN';
-    rec.interimResults = false;
-    rec.onresult = (e: any) => setMessage((m) => (m ? m + ' ' : '') + e.results[0][0].transcript);
-    rec.onerror = () => setError('Could not hear that. Check mic permission and try again.');
-    rec.onend = () => setListening(false);
+    rec.interimResults = true; // words show up while you speak
+    rec.continuous = false;
+    rec.onresult = (e: any) => {
+      const heard = transcriptOf(e.results);
+      if (heard) setMessage(before ? `${before} ${heard}` : heard);
+    };
+    rec.onerror = (e: any) => {
+      if (e?.error !== 'aborted' && e?.error !== 'no-speech') setError('Could not hear that. Check mic permission and try again.');
+    };
+    rec.onend = () => {
+      recRef.current = null;
+      setListening(false);
+    };
+    setError(null);
     setListening(true);
     rec.start();
   }
@@ -208,8 +228,8 @@ export function Concierge() {
         )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {Speech && (
-            <button type="button" onClick={listen} aria-label="Speak your request" className={`rounded-lg border-[1.5px] px-2.5 py-1.5 text-[14px] ${listening ? 'border-marker text-ink' : 'border-line text-ink-soft hover:border-marker'}`}>
-              {listening ? 'Listening…' : '🎤 Speak'}
+            <button type="button" onClick={listen} aria-label={listening ? 'Stop listening' : 'Speak your request'} className={`rounded-lg border-[1.5px] px-2.5 py-1.5 text-[14px] ${listening ? 'border-marker text-ink' : 'border-line text-ink-soft hover:border-marker'}`}>
+              {listening ? '■ Stop' : '🎤 Speak'}
             </button>
           )}
           <button type="button" onClick={() => photoRef.current?.click()} disabled={reading} aria-label="Read a photo of the brief" className="rounded-lg border-[1.5px] border-line px-2.5 py-1.5 text-[14px] text-ink-soft hover:border-marker">

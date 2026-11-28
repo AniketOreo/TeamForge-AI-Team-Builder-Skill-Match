@@ -10,17 +10,20 @@ export class ApiError extends Error {
   }
 }
 
+/** GET from the TeamForge API (health, Agent Ops summary). */
+export const apiGet = <T>(path: string) => api<T>(path, undefined, 'GET');
+
 /** POST to the TeamForge API with the signed-in user's Supabase token. */
-export async function api<T>(path: string, body: unknown = {}): Promise<T> {
+export async function api<T>(path: string, body: unknown = {}, method: 'GET' | 'POST' = 'POST'): Promise<T> {
   const token = inNative ? getNativeToken() : (await supabase.auth.getSession()).data.session?.access_token;
   if (!token) throw new ApiError(401, 'Sign in first');
 
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
+      body: method === 'GET' ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, `Can't reach the TeamForge API at ${BASE}. Is it running?`);

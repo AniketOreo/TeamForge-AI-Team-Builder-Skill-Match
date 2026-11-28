@@ -14,7 +14,8 @@
     "seed": "tsx --env-file=.env scripts/seed.ts",
     "embed:backfill": "tsx --env-file=.env scripts/backfill-embeddings.ts",
     "embed:reset": "tsx --env-file=.env scripts/backfill-embeddings.ts --reset",
-    "test": "tsx --test \"src/**/*.test.ts\""
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "eval": "tsx --env-file-if-exists=.env scripts/eval.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.111",

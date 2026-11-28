@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { emit } from '../lib/events.js';
 import { HttpError } from '../lib/http.js';
 import { sendPush } from '../lib/push.js';
 import { admin, check } from '../lib/supabase.js';
@@ -37,7 +38,9 @@ teamsRouter.post('/invites/:id/accept', async (req, res) => {
 /** POST /invites/:id/decline */
 teamsRouter.post('/invites/:id/decline', async (req, res) => {
   const { id } = idParam.parse(req.params);
-  await answerInvite(id, res.locals.userId, 'declined');
+  const invite = await answerInvite(id, res.locals.userId, 'declined');
+  // The follow-up agent proposes a replacement in the background (pending card, never auto-sent)
+  void emit('invite.declined', { inviteId: id, teamId: invite.team_id, inviterId: invite.inviter_id, inviteeId: res.locals.userId, role: invite.role });
   res.json({ success: true, data: null });
 });
 

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import type { AgentAction, AgentResult, OptionKey, OptionSwitch } from '../lib/types';
+import { AgentOps } from '../components/AgentOps';
 import { ApprovalSlip } from '../components/ApprovalSlip';
 import { PersonRow } from '../components/PersonRow';
 import { Button, Notice } from '../components/ui';
@@ -21,6 +22,11 @@ export function Concierge() {
   const [actions, setActions] = useState<AgentAction[]>([]);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [switching, setSwitching] = useState<OptionKey | null>(null);
+  const [refineText, setRefineText] = useState('');
+  const [listening, setListening] = useState(false);
+  const [reading, setReading] = useState(false);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const Speech = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 
   // Cards waiting from earlier sessions stay visible after a refresh.
   useEffect(() => {
@@ -42,12 +48,50 @@ export function Concierge() {
     return () => window.removeEventListener(VOICE_EVENT, onVoice);
   }, []);
 
-  async function ask(text = message) {
+  // Browser mic (the Expo shell has its own native mic, handled above)
+  function listen() {
+    if (!Speech || listening) return;
+    const rec = new Speech();
+    rec.lang = navigator.language || 'en-IN';
+    rec.interimResults = false;
+    rec.onresult = (e: any) => setMessage((m) => (m ? m + ' ' : '') + e.results[0][0].transcript);
+    rec.onerror = () => setError('Could not hear that. Check mic permission and try again.');
+    rec.onend = () => setListening(false);
+    setListening(true);
+    rec.start();
+  }
+
+  // Photo of a brief → shrink to 1024px JPEG in the browser → the API reads it into a goal
+  async function readPhoto(file: File) {
+    setReading(true);
+    setError(null);
+    try {
+      const img = await createImageBitmap(file);
+      const k = Math.min(1, 1024 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      const data = c.toDataURL('image/jpeg', 0.8);
+      const r = await api<{ goal: string }>('/brief/extract', { data, mediaType: 'image/jpeg' });
+      setMessage(r.goal);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setReading(false);
+      if (photoRef.current) photoRef.current.value = '';
+    }
+  }
+
+  async function ask(text = message, refineOf?: string) {
     if (text.trim().length < 3) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await api<AgentResult>('/agent', { message: text.trim() });
+      const r = refineOf
+        ? await api<AgentResult>(`/agent/runs/${refineOf}/refine`, { instruction: text.trim() })
+        : await api<AgentResult>('/agent', { message: text.trim() });
+      if (refineOf) setRefineText('');
       setResult(r);
       setFresh(new Set(r.actions.map((a) => a.id)));
       setActions((cur) => [...r.actions, ...cur.filter((a) => !r.actions.some((n) => n.id === a.id))]);
@@ -114,7 +158,16 @@ export function Concierge() {
           placeholder="e.g. Fintech hack this weekend, I do design. Need React and backend."
           className="w-full resize-none bg-transparent px-1 text-[17px] leading-snug outline-none placeholder:text-ink-soft/60"
         />
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-end gap-2">
+          {Speech && (
+            <button type="button" onClick={listen} aria-label="Speak your request" className={`rounded-lg border-[1.5px] px-2.5 py-1.5 text-[14px] ${listening ? 'border-marker text-ink' : 'border-line text-ink-soft hover:border-marker'}`}>
+              {listening ? 'Listening…' : '🎤 Speak'}
+            </button>
+          )}
+          <button type="button" onClick={() => photoRef.current?.click()} disabled={reading} aria-label="Read a photo of the brief" className="rounded-lg border-[1.5px] border-line px-2.5 py-1.5 text-[14px] text-ink-soft hover:border-marker">
+            {reading ? 'Reading…' : '📷 Brief photo'}
+          </button>
+          <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => e.target.files?.[0] && readPhoto(e.target.files[0])} />
           <Button type="submit" busy={busy} disabled={message.trim().length < 3}>
             {busy ? 'Finding teammates…' : 'Find teammates'}
           </Button>
@@ -198,6 +251,24 @@ export function Concierge() {
             ))}
           </div>
           {!result.llmReview && <p className="mt-2 text-[13px] text-ink-soft">Ranked by skills and availability only; the AI review was unavailable.</p>}
+          <form
+            className="mt-3 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              ask(refineText, result.runId);
+            }}
+          >
+            <label htmlFor="refine" className="sr-only">Change something</label>
+            <input
+              id="refine"
+              value={refineText}
+              onChange={(e) => setRefineText(e.target.value)}
+              maxLength={500}
+              placeholder="Change something, e.g. swap Asha for someone free on weekends"
+              className="min-w-0 flex-1 rounded-xl border-[1.5px] border-line bg-card px-3 py-2 text-[15px] outline-none focus:border-marker"
+            />
+            <Button type="submit" busy={busy} disabled={refineText.trim().length < 3}>Refine</Button>
+          </form>
           {result.ai && (
             <p className="mt-1 text-[12px] text-ink-soft">
               Plan: {result.ai.planner} · review: {result.ai.scorer} · drafts: {result.ai.drafts} · {Math.round(result.latencyMs / 100) / 10}s
@@ -219,6 +290,7 @@ export function Concierge() {
           </div>
         </section>
       )}
+      <AgentOps />
     </div>
   );
 }

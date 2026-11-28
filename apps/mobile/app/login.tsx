@@ -9,10 +9,11 @@ import { font, radius, space, useTheme } from '@/lib/theme';
 
 export default function Login() {
   const { colors } = useTheme();
-  const { sendCode, verifyCode } = useAuth();
+  const { sendCode, verifyCode, signInWithPassword } = useAuth();
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [step, setStep] = useState<'email' | 'code'>('email');
+  const [password, setPassword] = useState('');
+  const [step, setStep] = useState<'email' | 'code' | 'password'>('email');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [canBio, setCanBio] = useState(false);
@@ -43,7 +44,7 @@ export default function Login() {
 
   async function onVerify() {
     setError(null);
-    if (code.trim().length < 6) return setError('Enter the 6-digit code from your email.');
+    if (code.trim().length < 6) return setError('Enter the code from your email.');
     setBusy(true);
     try {
       await verifyCode(email.trim(), code.trim(), canBio && useBio);
@@ -53,6 +54,27 @@ export default function Login() {
       setBusy(false);
     }
   }
+
+  async function onPasswordSignIn() {
+    setError(null);
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('Enter a valid email address.');
+    if (!password) return setError('Enter your password.');
+    setBusy(true);
+    try {
+      await signInWithPassword(email.trim(), password, canBio && useBio);
+    } catch (e: any) {
+      setError(e?.message ?? 'Could not sign in. Check the email and password.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const goTo = (next: 'email' | 'password') => {
+    setError(null);
+    setCode('');
+    setPassword('');
+    setStep(next);
+  };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -87,16 +109,49 @@ export default function Login() {
                   onSubmitEditing={onSend}
                 />
                 <Button title="Send login code" onPress={onSend} loading={busy} />
+                <Button title="Sign in with a password instead" variant="ghost" onPress={() => goTo('password')} />
+              </>
+            ) : step === 'password' ? (
+              <>
+                <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>Email</Text>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="aarav.sharma@demo.teamforge.app"
+                  placeholderTextColor={colors.textFaint}
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  keyboardType="email-address"
+                  accessibilityLabel="Email"
+                  style={input}
+                />
+                <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>Password</Text>
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Password"
+                  placeholderTextColor={colors.textFaint}
+                  autoCapitalize="none"
+                  autoComplete="current-password"
+                  secureTextEntry
+                  accessibilityLabel="Password"
+                  style={input}
+                  onSubmitEditing={onPasswordSignIn}
+                />
+                <Button title="Sign in" onPress={onPasswordSignIn} loading={busy} />
+                <Button title="Email me a login code instead" variant="ghost" onPress={() => goTo('email')} />
               </>
             ) : (
               <>
                 <Text style={{ fontSize: 13, color: colors.textMuted }}>
-                  We sent a 6-digit code to <Text style={{ color: colors.text, fontWeight: '600' }}>{email}</Text>
+                  We emailed <Text style={{ color: colors.text, fontWeight: '600' }}>{email}</Text>. Enter the code
+                  from the email, or open its link on this phone.
                   {isMockAuth ? '  (demo mode: any 6 digits work)' : ''}
                 </Text>
                 <TextInput
                   value={code}
-                  onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
+                  // Supabase sends 6-10 digits depending on the project's "Email OTP Length" setting
+                  onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 10))}
                   placeholder="123456"
                   placeholderTextColor={colors.textFaint}
                   keyboardType="number-pad"
@@ -106,7 +161,7 @@ export default function Login() {
                   onSubmitEditing={onVerify}
                 />
                 <Button title="Verify and sign in" onPress={onVerify} loading={busy} />
-                <Button title="Use a different email" variant="ghost" onPress={() => { setStep('email'); setCode(''); }} />
+                <Button title="Use a different email" variant="ghost" onPress={() => goTo('email')} />
               </>
             )}
             {error ? <Text style={{ color: colors.danger, fontSize: 13 }}>{error}</Text> : null}

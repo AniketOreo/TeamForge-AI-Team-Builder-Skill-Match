@@ -24,6 +24,25 @@ npx expo start --tunnel ngrok     # scan the QR with Expo Go
 - Expo Go from the stores only runs the **latest** SDK (58). If it says the project is incompatible, run `npx expo install expo@latest && npx expo install --fix`.
 - Before pushing, check: `npx tsc --noEmit` and `npx expo-doctor`.
 
+## Connect the web app (Discover and Concierge)
+
+Discover and Concierge show the web app (`apps/web`, React + Vite on port **5173**) in a WebView. With `EXPO_PUBLIC_WEB_URL` empty they show "Web app not connected".
+
+1. Start the API and the web app (two terminals):
+   ```bash
+   cd apps/api && npm run dev        # http://localhost:8080/health
+   cd apps/web && npm run dev        # http://localhost:5173 (forwards /api to 8080)
+   ```
+2. Pick the URL the phone will use:
+   - **Phone on the same Wi-Fi as the laptop:** `http://<laptop Wi-Fi IPv4 from ipconfig>:5173`. Windows must allow inbound 5173. In an admin terminal: `netsh advfirewall firewall add rule name="TeamForge web 5173" dir=in action=allow protocol=TCP localport=5173`. Plain `http://` works only when the app runs from source (`npx expo start`), not on the published team link.
+   - **Phone on mobile data, or a different network:** an HTTPS tunnel. `npx cloudflared tunnel --url http://localhost:5173` prints a `https://….trycloudflare.com` URL. Some networks block trycloudflare.com; if it fails with "connection forcibly closed", try another network or hotspot.
+3. Set `EXPO_PUBLIC_WEB_URL` in `apps/mobile/.env` to that URL, with no trailing slash.
+4. Add the same origin to `WEB_ORIGINS` in `apps/api/.env` (comma separated; keep `http://localhost:5173`), then restart the API.
+5. Restart Expo with a cleared cache so the new value is bundled: `npx expo start -c --tunnel ngrok`. Reload the app on the phone.
+6. Sign in on the phone with your own email (6-digit code). Discover should show Projects and Concierge the Assistant, already signed in, without the web app's own tab bar.
+
+A tunnel URL changes every time the tunnel restarts, so repeat steps 3–5 each time. For the published team link (EAS Update), the web app needs a stable HTTPS URL, i.e. a real deployment.
+
 ## Publish a new version to the team link (EAS Update)
 
 The team link always opens the latest update on the `preview` channel of the Expo project `@aniketoreo/teamforge`. To publish:
@@ -60,7 +79,9 @@ Demo day: `npm run build:preview` gives a standalone APK that runs without your 
 | Phone times out loading the app | Use `npx expo start --tunnel ngrok` |
 | "Project is incompatible with this version of Expo Go" | Update Expo Go, or upgrade the SDK (see above) |
 | App stuck on the white TeamForge screen | Close Expo Go fully and reopen. In development, check the terminal for a red error |
-| Discover / Concierge show "Web app not connected" | Set `EXPO_PUBLIC_WEB_URL` in `.env` to the deployed web app (or `http://<laptop-ip>:3000`) and restart |
+| Discover / Concierge show "Web app not connected" | Set `EXPO_PUBLIC_WEB_URL` in `.env` (see "Connect the web app" above) and restart with `npx expo start -c` |
+| Web tab loads but API calls fail | Add the web URL's origin to `WEB_ORIGINS` in `apps/api/.env` and restart the API |
+| `cloudflared` fails with "connection forcibly closed" | The network blocks trycloudflare.com; try another network or a phone hotspot |
 | Windows: `Remove-Item node_modules` fails on long paths | Use `rm -rf node_modules` from Git Bash |
 | `ERESOLVE` peer dependency errors on install | Use `npx expo install <pkg>` instead of `npm install <pkg>` so versions match the SDK |
 

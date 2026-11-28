@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
+import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
 import { USE_MOCKS } from './config';
 import { supabase } from './supabase';
@@ -26,6 +27,8 @@ interface AuthCtx {
   session: AuthSession | null;
   sendCode: (email: string) => Promise<void>;
   verifyCode: (email: string, code: string, useBiometrics: boolean) => Promise<void>;
+  signInWithPassword: (email: string, password: string, useBiometrics: boolean) => Promise<void>;
+  completeEmailLink: (url: string) => Promise<void>;
   unlock: () => Promise<boolean>;
   canUnlockWithBiometrics: boolean;
   configureBiometrics: (enabled: boolean) => Promise<void>;
@@ -153,9 +156,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const sendCode = useCallback(async (email: string) => {
     if (!supabase) return; // mock: any code works
-    const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      // The email carries a code ({{ .Token }}) and/or a link. The link comes back to the app at
+      // /auth-callback (exp://…/--/auth-callback in Expo Go, teamforge://auth-callback in a build).
+      // Supabase only honours this if it is in Authentication → URL Configuration → Redirect URLs.
+      options: { shouldCreateUser: true, emailRedirectTo: Linking.createURL('auth-callback') },
+    });
     if (error) throw error;
   }, []);
+
+  /** Shared end of every sign-in: optional biometrics, then open the trust window. */
+  const finishSignIn = useCallback(async (verified: AuthSession, useBiometrics: boolean) => {
+    const enabled = useBiometrics && await authenticate('Enable biometric unlock').catch(() => false);
+    await setBiometricUnlockEnabled(verified.userId, enabled);
+    setCanUnlock(enabled);
+    setSession(verified);
+    openTrust();
+  }, [openTrust]);
 
   const verifyCode = useCallback(async (email: string, code: string, useBiometrics: boolean) => {
     let verified = mockSession(email);
@@ -166,12 +184,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } else {
       await SecureStore.setItemAsync(MOCK_KEY, email);
     }
-    const enabled = useBiometrics && await authenticate('Enable biometric unlock').catch(() => false);
-    await setBiometricUnlockEnabled(verified.userId, enabled);
-    setCanUnlock(enabled);
-    setSession(verified);
-    openTrust();
-  }, [openTrust]);
+    await finishSignIn(verified, useBiometrics);
+  }, [finishSignIn]);
+
+  /** Email + password (e.g. the seeded demo students). */
+  const signInWithPassword = useCallback(async (email: string, password: string, useBiometrics: boolean) => {
+    let verified = mockSession(email);
+    if (supabase) {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error || !data.session) throw error ?? new Error('Sign-in did not create a session.');
+      verified = toAuthSession(data.session);
+    } else {
+      await SecureStore.setItemAsync(MOCK_KEY, email);
+    }
+    await finishSignIn(verified, useBiometrics);
+  }, [finishSignIn]);
+
+  /**
+   * Finishes sign-in from the email's link after it reopens the app. Handles all three shapes
+   * Supabase can produce: ?code= (PKCE), ?token_hash=&type= (custom template), #access_token= (implicit).
+   */
+  const completeEmailLink = useCallback(async (url: string) => {
+    if (!supabase) throw new Error('Email links need Supabase to be configured.');
+    const parsed = new URL(url);
+    const params = new URLSearchParams(parsed.search);
+    new URLSearchParams(parsed.hash.replace(/^#/, '')).forEach((v, k) => params.set(k, v));
+
+    const linkError = params.get('error_description') ?? params.get('error');
+    if (linkError) throw new Error(linkError.replace(/\+/g, ' '));
+
+    let session: Session | null = null;
+    const code = params.get('code');
+    const tokenHash = params.get('token_hash');
+    const accessToken = params.get('access_token');
+    const refreshToken = params.get('refresh_token');
+    if (code) {
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) throw error;
+      session = data.session;
+    } else if (tokenHash) {
+      const type = (params.get('type') ?? 'email') as 'email' | 'magiclink' | 'signup';
+      const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+      if (error) throw error;
+      session = data.session;
+    } else if (accessToken && refreshToken) {
+      const { data, error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      if (error) throw error;
+      session = data.session;
+    }
+    if (!session) throw new Error('This link has no sign-in details. Request a new one.');
+    await finishSignIn(toAuthSession(session), false);
+  }, [finishSignIn]);
 
   const unlock = useCallback(async () => {
     if (!savedSession || !active.current || prompting.current) return false;
@@ -217,9 +280,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({ status, session: status === 'signedIn' ? savedSession : null, sendCode, verifyCode,
+      signInWithPassword, completeEmailLink,
       unlock, signOut, canUnlockWithBiometrics, configureBiometrics, markActivity, warningSeconds, foreground }),
-    [status, savedSession, sendCode, verifyCode, unlock, signOut, canUnlockWithBiometrics, configureBiometrics,
-      markActivity, warningSeconds, foreground],
+    [status, savedSession, sendCode, verifyCode, signInWithPassword, completeEmailLink, unlock, signOut,
+      canUnlockWithBiometrics, configureBiometrics, markActivity, warningSeconds, foreground],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

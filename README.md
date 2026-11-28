@@ -92,23 +92,29 @@ Students struggle to find the right teammates for hackathons and projects. Skill
 
 ---
 
-## 📂 Project Structure (planned)
+## 📂 Project Structure
 
 ```
-TeamForge-AI/
+TeamForge-AI-Team-Builder-Skill-Match/
 ├── apps/
-│   ├── mobile/            # Expo native shell
-│   │   ├── app/           # Expo Router screens (login, profile, settings, qr)
-│   │   ├── components/
-│   │   └── lib/           # bridge, biometrics, notifications, cache
-│   └── web/               # Next.js web app (rendered in WebView)
-│       ├── app/           # feed, projects, dashboard, concierge
-│       ├── app/api/       # agent + matching API routes
-│       ├── components/
-│       └── lib/           # supabase client, agent tools
+│   ├── mobile/                 # Expo native shell
+│   │   ├── app/                # Expo Router screens (login, profile, settings, qr)
+│   │   ├── components/         # native UI components
+│   │   ├── lib/                # bridge, biometrics, notifications, cache
+│   │   ├── .env.example
+│   │   └── README.md
+│   └── web/                    # Next.js web app (rendered in WebView)
+│       ├── app/                # feed, projects, dashboard, concierge
+│       │   └── api/            # agent + matching + approval API routes
+│       ├── components/         # shadcn/ui, match cards, approval cards
+│       ├── lib/                # supabase client, agent tools, matching
+│       ├── .env.example
+│       └── README.md
 ├── supabase/
-│   ├── migrations/        # SQL schema + pgvector setup
-│   └── seed.sql           # demo profiles & projects
+│   ├── migrations/
+│   │   └── 0001_init.sql       # schema + pgvector + match_users() + RLS
+│   └── seed.sql                # demo skills, profiles & projects
+├── .gitignore
 └── README.md
 ```
 
@@ -149,8 +155,8 @@ TeamForge-AI/
 
 ### 1. Clone
 ```bash
-git clone https://github.com/kaisen354/TeamForge-AI.git
-cd TeamForge-AI
+git clone https://github.com/kaisen354/TeamForge-AI-Team-Builder-Skill-Match.git
+cd TeamForge-AI-Team-Builder-Skill-Match
 ```
 
 ### 2. Environment variables

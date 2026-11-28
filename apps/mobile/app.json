@@ -8,7 +8,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.teamforge.app"
+      "bundleIdentifier": "com.teamforge.app",
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "TeamForge turns your speech into text for the concierge.",
+        "NSMicrophoneUsageDescription": "TeamForge uses the microphone so you can speak to the concierge."
+      }
     },
     "android": {
       "package": "com.teamforge.app",
@@ -16,7 +20,19 @@
         "CAMERA",
         "RECORD_AUDIO",
         "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "USE_FINGERPRINT",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -55,8 +71,24 @@
     },
     "extra": {
       "eas": {
-        "projectId": ""
+        "projectId": "4d27f846-777a-4bad-af73-c5276305c5c2"
+      },
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
       }
-    }
+    },
+    "owner": "aniketoreo",
+    "runtimeVersion": {
+      "policy": "sdkVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/4d27f846-777a-4bad-af73-c5276305c5c2"
+    },
+    "platforms": [
+      "ios",
+      "android"
+    ]
   }
 }

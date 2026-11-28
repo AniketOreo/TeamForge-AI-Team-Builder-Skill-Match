@@ -67,3 +67,26 @@ Students struggle to find the right teammates for hackathons and projects. Skill
 | `packages/shared` | Everyone | Contracts: bridge messages, API shapes, DB row types, web bridge helper, push helper |
 | `supabase/` | Database | Schema, RLS, RPCs, seed |
 | `docs/INTEGRATION.md` | Everyone | **How the parts connect: read this before wiring anything** |
+
+## 📲 Try the mobile app
+
+No setup needed: install **Expo Go** (Play Store / App Store, SDK 58) and open this link in it:
+
+```
+exp://u.expo.dev/4d27f846-777a-4bad-af73-c5276305c5c2?runtime-version=exposdk:58.0.0&channel-name=preview
+```
+
+- **Android:** Expo Go → *Enter URL manually* → paste the link. **iPhone:** scan a QR of the link with the Camera app.
+- It always opens the latest published version and works without anyone's laptop running.
+- It runs in **demo mode**: any email, any 6-digit code. Discover and Concierge show "Web app not connected" until the web app is deployed.
+
+To run it from source or publish a new version, see [apps/mobile/README.md](apps/mobile/README.md).
+
+## 🤝 Team rules
+
+- **Change contracts only in `packages/shared`**, and update `docs/INTEGRATION.md` in the same pull request.
+- **Never put secret keys in the mobile or web app.** The Supabase service-role key and LLM keys live on the server only. The apps get the Supabase anon key.
+- **The AI agent only proposes actions** (`agent_actions` rows with status `pending`). Only the approve endpoint executes them.
+- **Keep demo mode working** (`apps/mobile/lib/api/mock.ts`). It's the fallback for demos when the backend is down.
+- **Work on a branch and open a pull request** into `main`. The team lead reviews and merges.
+- Database changes go in a new file under `supabase/migrations/`. `0002_mobile_integration.sql` is a **proposal** and hasn't been applied yet.

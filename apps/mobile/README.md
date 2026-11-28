@@ -4,31 +4,65 @@ The native layer of TeamForge AI. It owns everything that should feel native and
 
 **Works without a backend**: with no Supabase keys in `.env` the app runs on built-in demo data (`lib/api/mock.ts`), so UI work and demos never block on other teams.
 
-## Run it
+Stack: Expo SDK 58, Expo Router, React 19.3, React Native 0.88, TypeScript 6.
+
+## Just want to see it?
+
+Open the shared link in Expo Go; no install or laptop needed. See [Try the mobile app](../../README.md#-try-the-mobile-app) in the main README.
+
+## Run it from source
 
 ```bash
 cd apps/mobile
 npm install
-npx expo install --fix        # aligns native package versions with your Expo SDK
-cp .env.example .env          # leave empty for demo mode
-npx expo start                # scan the QR with Expo Go
+cp .env.example .env              # leave empty for demo mode
+npx expo start --tunnel ngrok     # scan the QR with Expo Go
 ```
 
-Expo Go on the Play Store only runs the **latest** SDK. If it says the project is incompatible, upgrade: `npx expo install expo@latest && npx expo install --fix`.
+- **Use the tunnel.** Plain `npx expo start` (LAN mode) usually times out on phones when Windows marks the network as Public, because the firewall blocks it. `--tunnel ngrok` works across any network and needs no login. Plain `--tunnel` on SDK 58 needs an Expo account.
+- Your phone loads the app from your laptop, so this link only works while `expo start` is running.
+- Expo Go from the stores only runs the **latest** SDK (58). If it says the project is incompatible, run `npx expo install expo@latest && npx expo install --fix`.
+- Before pushing, check: `npx tsc --noEmit` and `npx expo-doctor`.
 
-Network blocks the connection? `npm run start:tunnel`.
+## Publish a new version to the team link (EAS Update)
+
+The team link always opens the latest update on the `preview` channel of the Expo project `@aniketoreo/teamforge`. To publish:
+
+```bash
+npx eas-cli@latest login          # needs access to the Expo project; ask Aniket to add you
+npx eas-cli@latest update --branch preview --environment preview --message "what changed" --platform all
+```
+
+Teammates get the new version the next time they open it. Expo Go may need to be closed and reopened once.
+
+Notes on the config:
+- `runtimeVersion` uses the `sdkVersion` policy (`exposdk:58.0.0`). Expo Go only loads updates with that runtime.
+- `platforms` is iOS and Android only. The web experience is `apps/web`, not this app.
 
 ### Push notifications and voice input need a development build
 
+Expo Go doesn't include these native modules, so the mic button is hidden and push is skipped there.
+
 ```bash
-npm i -g eas-cli && eas login
 npx expo install expo-dev-client
-eas init                      # writes extra.eas.projectId into app.json
-npm run build:dev             # cloud build, install the APK from the link
+npm run build:dev                 # cloud build, install the APK from the link
 npx expo start --dev-client
 ```
 
+Before relying on dev builds, change `runtimeVersion` in `app.json` to `{ "policy": "appVersion" }`.
+
 Demo day: `npm run build:preview` gives a standalone APK that runs without your laptop.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Phone times out loading the app | Use `npx expo start --tunnel ngrok` |
+| "Project is incompatible with this version of Expo Go" | Update Expo Go, or upgrade the SDK (see above) |
+| App stuck on the white TeamForge screen | Close Expo Go fully and reopen. In development, check the terminal for a red error |
+| Discover / Concierge show "Web app not connected" | Set `EXPO_PUBLIC_WEB_URL` in `.env` to the deployed web app (or `http://<laptop-ip>:3000`) and restart |
+| Windows: `Remove-Item node_modules` fails on long paths | Use `rm -rf node_modules` from Git Bash |
+| `ERESOLVE` peer dependency errors on install | Use `npx expo install <pkg>` instead of `npm install <pkg>` so versions match the SDK |
 
 ## What's where
 
@@ -46,7 +80,7 @@ Demo day: `npm run build:preview` gives a standalone APK that runs without your 
 | `lib/auth.tsx` | Supabase session in SecureStore (chunked), biometric lock state |
 | `lib/cache.tsx`, `lib/network.ts` | TanStack Query persisted to AsyncStorage: Team and Profile work offline |
 | `lib/notifications.ts` | Push token → `users.push_token`, tap → route |
-| `lib/voice.ts` | Speech recognition, loaded lazily so Expo Go doesn't crash |
+| `lib/voice.ts` | Speech recognition. Checks for the native module before loading it, so Expo Go doesn't crash |
 | `../../packages/shared` | Contracts shared with web and backend |
 
 How the other parts plug in: **[docs/INTEGRATION.md](../../docs/INTEGRATION.md)**.

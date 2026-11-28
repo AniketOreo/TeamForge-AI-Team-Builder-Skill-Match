@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { Avatar, Badge, Button, Card, LevelBar, SectionHeader, Toggle } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { authenticate, biometricsAvailable, isBiometricUnlockEnabled, setBiometricUnlockEnabled } from '@/lib/biometrics';
+import { biometricsAvailable } from '@/lib/biometrics';
 import { config, USE_MOCKS } from '@/lib/config';
 import { registerForPush } from '@/lib/notifications';
 import { useProfile } from '@/lib/queries';
@@ -15,21 +15,17 @@ const SLOTS = ['Morn', 'Aft', 'Eve'];
 
 export default function ProfileScreen() {
   const { colors, preference, setPreference } = useTheme();
-  const { signOut } = useAuth();
+  const { signOut, canUnlockWithBiometrics: bioOn, configureBiometrics } = useAuth();
   const { data: p, refetch, isRefetching, dataUpdatedAt } = useProfile();
   const [bioOk, setBioOk] = useState(false);
-  const [bioOn, setBioOn] = useState(false);
   const [pushOn, setPushOn] = useState(true);
 
   useEffect(() => {
     biometricsAvailable().then(setBioOk);
-    isBiometricUnlockEnabled().then(setBioOn);
   }, []);
 
   async function toggleBio(on: boolean) {
-    if (on && !(await authenticate('Confirm to turn on fingerprint unlock'))) return;
-    await setBiometricUnlockEnabled(on);
-    setBioOn(on);
+    await configureBiometrics(on);
   }
 
   async function togglePush(on: boolean) {

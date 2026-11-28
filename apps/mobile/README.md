@@ -92,3 +92,10 @@ How the other parts plug in: **[docs/INTEGRATION.md](../../docs/INTEGRATION.md)*
 3. Concierge → mic → speak the goal → approve an invite (haptic) → second phone gets a push.
 4. Team → show QR → second phone scans → joins with a haptic and the success sheet.
 5. Airplane mode → Team and Profile still load with the offline banner.
+# Testing biometric auto-lock
+
+Set `EXPO_PUBLIC_DEMO_FAST=true` and restart Expo for a 20-second idle limit, 8-second background grace, and 90-second absolute cap. The defaults are 2 minutes, 30 seconds, and 15 minutes. The warning appears 10 seconds before expiry.
+
+On an Android phone with an enrolled fingerprint, sign in by email and accept the biometric prompt, or enable biometrics from Profile. Let the idle limit expire, cancel the unlock prompt, then confirm that the app remains locked. Retry with your fingerprint. Test both a quick app switch and a switch longer than the background grace period. Use a development build to test Face ID on iOS. The old biometric preference is migrated to the restored account after a successful biometric unlock.
+
+Supabase sessions continue to use native SecureStore. This integration gates app access and the WebView. SecureStore reads retain the existing OS access policy and do not individually prompt for biometrics. Invitation approval step-up is a separate integration.

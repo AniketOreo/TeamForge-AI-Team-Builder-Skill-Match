@@ -22,7 +22,7 @@ const persister = createAsyncStoragePersister({ storage: AsyncStorage, key: 'tf.
 
 export function CacheProvider({ children }: { children: ReactNode }) {
   return (
-    <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: DAY }}>
+    <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: DAY, buster: 'account-scoped-v1' }}>
       {children}
     </PersistQueryClientProvider>
   );

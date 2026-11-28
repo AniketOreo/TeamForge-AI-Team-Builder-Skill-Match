@@ -4,7 +4,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } fro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Toggle } from '@/components/ui';
 import { isMockAuth, useAuth } from '@/lib/auth';
-import { biometricsAvailable, setBiometricUnlockEnabled } from '@/lib/biometrics';
+import { biometricsAvailable } from '@/lib/biometrics';
 import { font, radius, space, useTheme } from '@/lib/theme';
 
 export default function Login() {
@@ -46,8 +46,7 @@ export default function Login() {
     if (code.trim().length < 6) return setError('Enter the 6-digit code from your email.');
     setBusy(true);
     try {
-      await setBiometricUnlockEnabled(canBio && useBio);
-      await verifyCode(email.trim(), code.trim());
+      await verifyCode(email.trim(), code.trim(), canBio && useBio);
     } catch (e: any) {
       setError(e?.message ?? 'That code did not work. Try again.');
     } finally {

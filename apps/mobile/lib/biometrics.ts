@@ -11,12 +11,13 @@ export async function biometricsAvailable(): Promise<boolean> {
   }
 }
 
-export async function isBiometricUnlockEnabled(): Promise<boolean> {
-  return (await SecureStore.getItemAsync(KEY)) === '1';
+export async function isBiometricUnlockEnabled(userId: string): Promise<boolean> {
+  const preference = await SecureStore.getItemAsync(KEY);
+  return preference === userId || preference === '1';
 }
 
-export async function setBiometricUnlockEnabled(on: boolean): Promise<void> {
-  if (on) await SecureStore.setItemAsync(KEY, '1');
+export async function setBiometricUnlockEnabled(userId: string, on: boolean): Promise<void> {
+  if (on) await SecureStore.setItemAsync(KEY, userId);
   else await SecureStore.deleteItemAsync(KEY);
 }
 
@@ -24,7 +25,8 @@ export async function authenticate(prompt = 'Unlock TeamForge'): Promise<boolean
   const res = await LocalAuthentication.authenticateAsync({
     promptMessage: prompt,
     cancelLabel: 'Use login code',
-    disableDeviceFallback: false,
+    disableDeviceFallback: true,
+    biometricsSecurityLevel: 'strong',
   });
   return res.success;
 }

@@ -7,6 +7,7 @@ import './lib/handlers.js';
 import { errorHandler } from './lib/http.js';
 import { actionsRouter } from './routes/actions.js';
 import { agentRouter } from './routes/agent.js';
+import { briefRouter } from './routes/brief.js';
 import { matchRouter } from './routes/match.js';
 import { profileRouter } from './routes/profile.js';
 import { teamsRouter } from './routes/teams.js';
@@ -21,7 +22,10 @@ export function createApp() {
   });
   app.use(helmet());
   app.use(cors({ origin: webOrigins }));
-  app.use(express.json({ limit: '100kb' }));
+  // Small JSON everywhere except the brief photo upload
+  const smallJson = express.json({ limit: '100kb' });
+  const photoJson = express.json({ limit: '5mb' });
+  app.use((req, res, next) => (req.path.startsWith('/brief/') ? photoJson : smallJson)(req, res, next));
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true, time: new Date().toISOString() });
@@ -32,6 +36,7 @@ export function createApp() {
   app.use('/match', matchRouter);
   app.use('/agent', agentRouter);
   app.use('/actions', actionsRouter);
+  app.use('/brief', briefRouter);
   app.use(teamsRouter);
   app.use(profileRouter);
 

@@ -16,3 +16,12 @@ test('follow-up picks the next person for the declined role, selected option fir
   assert.equal(pickReplacement(run, 'Backend', new Set(['a', 'b', 'c', 'd'])), null);
   assert.equal(pickReplacement(run, 'Designer', new Set()), null);
 });
+
+import { namesToRemove } from './refineParse.js';
+
+test('refine drops only the people the instruction names', () => {
+  const people = [{ userId: 'a', name: 'Asha Rao' }, { userId: 'b', name: 'Bilal Khan' }];
+  assert.deepEqual(namesToRemove('swap Asha for someone free on weekends', people), ['a']);
+  assert.deepEqual(namesToRemove('replace bilal khan and asha', people), ['a', 'b']);
+  assert.deepEqual(namesToRemove('also add a designer', people), []);
+});

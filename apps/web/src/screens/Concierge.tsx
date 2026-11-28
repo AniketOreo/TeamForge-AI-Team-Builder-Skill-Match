@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import type { AgentAction, AgentResult, OptionKey, OptionSwitch } from '../lib/types';
+import { AgentOps } from '../components/AgentOps';
 import { ApprovalSlip } from '../components/ApprovalSlip';
 import { PersonRow } from '../components/PersonRow';
 import { Button, Notice } from '../components/ui';
@@ -289,6 +290,7 @@ export function Concierge() {
           </div>
         </section>
       )}
+      <AgentOps />
     </div>
   );
 }

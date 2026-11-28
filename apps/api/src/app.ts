@@ -9,6 +9,7 @@ import { actionsRouter } from './routes/actions.js';
 import { agentRouter } from './routes/agent.js';
 import { briefRouter } from './routes/brief.js';
 import { matchRouter } from './routes/match.js';
+import { opsRouter } from './routes/ops.js';
 import { profileRouter } from './routes/profile.js';
 import { teamsRouter } from './routes/teams.js';
 
@@ -37,6 +38,7 @@ export function createApp() {
   app.use('/agent', agentRouter);
   app.use('/actions', actionsRouter);
   app.use('/brief', briefRouter);
+  app.use('/agent-ops', opsRouter);
   app.use(teamsRouter);
   app.use(profileRouter);
 

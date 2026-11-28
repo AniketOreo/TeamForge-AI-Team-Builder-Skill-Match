@@ -1,0 +1,154 @@
+# TeamForge AI: integration guide
+
+How the four parts fit together, and exactly what each side must provide.
+All shared types live in **`packages/shared/src`**. If you change a contract, change it there in the same PR as both sides.
+
+```
+apps/mobile   Expo native shell (Aniket)        ─┐
+apps/web      Next.js app shown in the WebView   ├─ import @teamforge/shared
+backend / AI  Next.js API routes + LLM agent     │
+supabase/     Postgres schema, RLS, RPCs        ─┘
+```
+
+| Who | Owns | Reads this section |
+|---|---|---|
+| Mobile | `apps/mobile` | everything, but mainly 1 and 5 |
+| Web | `apps/web` pages | 1 (bridge), 2 (routes) |
+| Backend + AI | `apps/web/app/api`, agent | 3 (API), 4 (push) |
+| Database | `supabase/` | 5 (DB contract) |
+
+---
+
+## 1. WebView bridge (mobile ↔ web)
+
+Contract: `packages/shared/src/bridge.ts`. The web helper: `packages/shared/src/web-bridge.ts`.
+
+**What the native shell does for the web app**
+- Before your JS runs it sets `window.__TF_NATIVE__ = { accessToken, refreshToken, theme, platform, appVersion }` and `document.documentElement.dataset.theme`.
+- It sends `AUTH` whenever the token refreshes, `THEME` when the user switches theme, `NETWORK` on connectivity changes, `NAVIGATE` when a push notification is tapped, and `VOICE_RESULT` with speech-to-text from the mic button.
+
+**What the web app must do (≈20 lines)**: put this in a client provider at the root of `apps/web`:
+
+```tsx
+'use client';
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { getNativeBoot, onNativeMessage, postToNative } from '@teamforge/shared/web-bridge';
+import { supabase } from '@/lib/supabase';
+
+export function NativeBridge() {
+  const router = useRouter();
+  useEffect(() => {
+    const boot = getNativeBoot();                     // null in a normal browser
+    if (boot?.accessToken) supabase.auth.setSession({ access_token: boot.accessToken, refresh_token: boot.refreshToken! });
+    const off = onNativeMessage((msg) => {
+      if (msg.type === 'AUTH') supabase.auth.setSession({ access_token: msg.accessToken, refresh_token: msg.refreshToken });
+      if (msg.type === 'SIGNED_OUT') supabase.auth.signOut();
+      if (msg.type === 'THEME') document.documentElement.dataset.theme = msg.mode;
+      if (msg.type === 'NAVIGATE') router.push(msg.path);
+      if (msg.type === 'VOICE_RESULT') window.dispatchEvent(new CustomEvent('tf:voice', { detail: msg.text }));
+    });
+    postToNative({ type: 'READY' });                   // tells the shell it can send messages
+    return off;
+  }, [router]);
+  return null;
+}
+```
+
+**Messages the web app can send** (`postToNative(...)`):
+
+| Message | Native result |
+|---|---|
+| `READY` | Shell starts sending THEME / AUTH / NETWORK |
+| `HAPTIC { kind }` | Vibration feedback (use `success` on Approve) |
+| `ACTION_APPROVED { actionId }` | Success haptic |
+| `OPEN_QR_SCAN` | Opens the native camera scanner |
+| `SHOW_TEAM { teamId }` | Switches to the native Team tab |
+| `START_VOICE` / `STOP_VOICE` | Native speech recognition → `VOICE_RESULT` |
+| `OPEN_EXTERNAL { url }` | Opens in the system browser |
+| `LOGOUT` | Signs out natively |
+
+**Using it from Next.js**: add `"@teamforge/shared": "file:../../packages/shared"` to `apps/web/package.json` dependencies, run `npm install`, and set `transpilePackages: ['@teamforge/shared']` in `next.config`. Then `import … from '@teamforge/shared'` (types) and `'@teamforge/shared/web-bridge'` work as above.
+
+**Theme**: style dark mode with `[data-theme="dark"]` (Tailwind: `darkMode: ['selector', '[data-theme="dark"]']`). Brand blue is `#1D4ED8` (light) / `#3B82F6` (dark), so native and web look like one app.
+
+**Security**: the shell only loads URLs starting with `EXPO_PUBLIC_WEB_URL` and ignores messages from any other origin. Other links open in the system browser.
+
+## 2. Web routes the mobile app opens
+
+| Tab | Route | Must work when |
+|---|---|---|
+| Discover | `/feed` | session injected via `__TF_NATIVE__` |
+| Concierge | `/concierge` | same; should listen for `tf:voice` to fill the chat box |
+| Push deep link | any path in `PushData.path` | same |
+
+Pages should be mobile-first (viewport 360–430 px), no own bottom nav (the native tab bar is there), and should hide the web header when `isInNativeApp()` is true.
+
+## 3. API contract (backend + AI)
+
+Types: `packages/shared/src/api.ts`.
+
+| Endpoint | Request | Response | Notes |
+|---|---|---|---|
+| `POST /api/match` | `MatchRequest` | `MatchResponse` | each candidate carries `reasons[]` and `breakdown`: this is the "why" |
+| `POST /api/agent` | `AgentRequest` | `AgentResponse` | **never executes side effects**: proposes them as `agent_actions` rows with `status='pending'` and a `reason` |
+| `POST /api/actions/:id/approve` | `ApproveRequest` | `ApproveResponse` | the only place an invite / message / team is actually created; sets `status='executed'`, `executed_at`, then sends a push |
+| `POST /api/actions/:id/reject` | none | `{ id, status: 'rejected' }` | |
+
+Auth: every route reads `Authorization: Bearer <supabase access token>` (the web app has it from the bridge). Use the service-role key only inside approve, after checking `action.user_id === caller`.
+
+Agent tools (suggested): `search_candidates`, `score_match`, `draft_intro_message`, `suggest_role_split`, `propose_action` (inserts the pending row). Nothing else writes.
+
+## 4. Push notifications (backend)
+
+The mobile app saves each user's Expo push token in **`users.push_token`** after login. To notify someone:
+
+```ts
+import { sendPush } from '@teamforge/shared/server/push';
+await sendPush([invitee.push_token], {
+  title: 'New team invite',
+  body: 'Aniket invited you to Ledgerly as Frontend',
+  data: { kind: 'invite', path: '/concierge' },   // or { kind: 'team_joined', screen: 'team' }
+});
+```
+
+Send one when: an invite is executed (to the invitee), an invite is accepted / someone joins by QR (to the owner), the agent has pending actions (to the requester).
+
+## 5. Database contract (Supabase)
+
+Apply **`supabase/migrations/0002_mobile_integration.sql`** (proposed by mobile, please review). It adds:
+
+- `teams.join_code_expires_at`, `join_team(p_code)` and `refresh_join_code(p_team)` RPCs (QR join; code valid 15 min)
+- `agent_actions.status` gains `executed` / `failed`, plus `executed_at`
+- RLS on every remaining table (`is_team_member()` helper avoids policy recursion)
+
+What the mobile app reads directly with the user's session (so RLS must allow it):
+
+| Screen | Query |
+|---|---|
+| Profile | `users` (own row), `user_skills` + `skills(name)`, `availability`, count of `team_members` |
+| Team | latest `team_members` row → `teams` + `projects(title, domain, owner_id)` + `team_members(user_id, role, users(full_name))` |
+| QR | `rpc('refresh_join_code')`, `rpc('join_team')` |
+| Push | `update users set push_token` (own row) |
+
+`availability.day_of_week`: 0 = Sunday. The app maps time ranges to morning (06–12), afternoon (12–17), evening (17–23).
+
+**Seed data**: `users.id` must reference `auth.users`. Create ~30 demo accounts (dashboard or service-role script) before inserting profiles, or matching will look empty in the demo.
+
+## 6. Environment variables
+
+| App | Variable | Value |
+|---|---|---|
+| mobile | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | same Supabase project as web |
+| mobile | `EXPO_PUBLIC_WEB_URL` | Vercel URL, or `http://<laptop-ip>:3000` in dev |
+| mobile | `EXPO_PUBLIC_USE_MOCKS` | `true` = demo data, no backend needed |
+| web | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | |
+| web (server only) | `SUPABASE_SERVICE_ROLE_KEY`, `LLM_API_KEY` | never in the mobile app |
+
+## 7. Integration checklist
+
+- [ ] DB: 0002 migration applied, seed users created
+- [ ] Web: `NativeBridge` mounted, `/feed` and `/concierge` deployed, dark theme via `data-theme`
+- [ ] Backend: `/api/agent` writes pending actions only; approve executes + pushes
+- [ ] Mobile: `.env` filled, `EXPO_PUBLIC_USE_MOCKS=false`, dev build installed for push and voice
+- [ ] End-to-end: voice goal → approve invite → second phone gets push → scans QR → appears in Team

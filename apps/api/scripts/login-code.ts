@@ -1,5 +1,5 @@
-// DEV ONLY: prints a 6-digit login code for the mobile app's email sign-in, without sending email.
-// Supabase's default emails contain only a link, and editing them needs a custom SMTP server.
+// DEV ONLY: prints a 6-digit login code for the email sign-in, without sending email.
+// Use it for the seeded demo accounts, whose addresses can't receive email.
 //   npx tsx --env-file=.env scripts/login-code.ts aarav.sharma@demo.teamforge.app
 // Tap "Send login code" in the app FIRST, then run this: a new code replaces any earlier one.
 // Uses the server's secret key, so it only works on a machine that has apps/api/.env.

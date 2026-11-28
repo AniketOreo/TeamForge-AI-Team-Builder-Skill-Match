@@ -141,7 +141,7 @@ What the mobile app reads directly with the user's session (so RLS must allow it
 
 `availability.day_of_week`: 0 = Sunday. The app maps time ranges to morning (06–12), afternoon (12–17), evening (17–23).
 
-**Seed data**: `cd apps/api && npm run seed` creates 28 demo students with real auth accounts (password `SEED_PASSWORD` from `apps/api/.env`). Demo emails can't receive codes, and the mobile login only supports emailed codes, so use the demo accounts in the web app and your own email on the phone.
+**Seed data**: `cd apps/api && npm run seed` creates 28 demo students with real auth accounts (password `SEED_PASSWORD` from `apps/api/.env`). Demo emails can't receive codes: on the phone use "Sign in with a password instead", or print a code with `apps/api/scripts/login-code.ts`.
 
 ## 6. Environment variables
 

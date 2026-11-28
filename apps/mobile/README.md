@@ -24,6 +24,18 @@ npx expo start --tunnel ngrok     # scan the QR with Expo Go
 - Expo Go from the stores only runs the **latest** SDK (58). If it says the project is incompatible, run `npx expo install expo@latest && npx expo install --fix`.
 - Before pushing, check: `npx tsc --noEmit` and `npx expo-doctor`.
 
+## Email sign-in
+
+With Supabase keys in `.env`, sign-in emails a 6-digit code (`app/login.tsx`, `lib/auth.tsx`). The same email has a link that opens the app and signs in. The web app (`apps/web`) uses the same flow. It depends on three settings in the Supabase dashboard, already set on the shared project:
+
+- **Authentication → Emails → SMTP Settings**: a custom SMTP sender. Supabase's built-in sender only delivers to the project's team members, a few emails an hour, and its templates can't be edited.
+- **Authentication → Emails → Templates**: "Magic link or OTP" and "Confirm sign up" include `{{ .Token }}`. The default templates contain only a link.
+- **Authentication → URL Configuration → Redirect URLs**: `teamforge://**` and `exp://**`. Supabase refuses links to a bare IP address, so in Expo Go on LAN (`exp://192.168.x.x`) type the code; through a tunnel the link works too.
+
+Demo accounts (`@demo.teamforge.app`) can't receive email, so the app sends none for them. Tap "Send login code", then print a code in `apps/api`: `npx tsx --env-file=.env scripts/login-code.ts aarav.sharma@demo.teamforge.app`. Or tap "Sign in with a password instead" and use the demo password (`SEED_PASSWORD` in `apps/api/.env`). Don't send codes to other made-up addresses: bounces hurt the sender's reputation.
+
+Tests for the link parsing and error messages: `node --experimental-strip-types --test tests/email-login.test.mjs`.
+
 ## Connect the web app (Discover and Concierge)
 
 Discover and Concierge show the web app (`apps/web`, React + Vite on port **5173**) in a WebView. With `EXPO_PUBLIC_WEB_URL` empty they show "Web app not connected".
@@ -39,7 +51,7 @@ Discover and Concierge show the web app (`apps/web`, React + Vite on port **5173
 3. Set `EXPO_PUBLIC_WEB_URL` in `apps/mobile/.env` to that URL, with no trailing slash.
 4. Add the same origin to `WEB_ORIGINS` in `apps/api/.env` (comma separated; keep `http://localhost:5173`), then restart the API.
 5. Restart Expo with a cleared cache so the new value is bundled: `npx expo start -c --tunnel ngrok`. Reload the app on the phone.
-6. Sign in on the phone with your own email (6-digit code). Discover should show Projects and Concierge the Assistant, already signed in, without the web app's own tab bar.
+6. Sign in on the phone: your own email (code or link), or a demo account with "Sign in with a password instead". Discover should show Projects and Concierge the Assistant, already signed in, without the web app's own tab bar.
 
 A tunnel URL changes every time the tunnel restarts, so repeat steps 3–5 each time. For the published team link (EAS Update), the web app needs a stable HTTPS URL, i.e. a real deployment.
 

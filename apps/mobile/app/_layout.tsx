@@ -18,8 +18,7 @@ function AuthGate() {
   useEffect(() => {
     if (status === 'loading') return;
     const first = segments[0] as string | undefined;
-    // auth-callback: the login email's link reopened the app and is finishing sign-in
-    const inAuth = first === 'login' || first === 'unlock' || first === 'auth-callback';
+    const inAuth = first === 'login' || first === 'unlock';
     const isJoinLink = first === 'join';
     if (status === 'signedOut' && !inAuth) router.replace('/login');
     else if (status === 'locked' && first !== 'unlock') router.replace('/unlock');
@@ -40,7 +39,6 @@ function AuthGate() {
         <Stack.Screen name="index" />
         <Stack.Protected guard={status === 'signedOut'}>
           <Stack.Screen name="login" />
-          <Stack.Screen name="auth-callback" options={{ animation: 'fade' }} />
         </Stack.Protected>
         <Stack.Protected guard={status === 'locked'}>
           <Stack.Screen name="unlock" options={{ animation: 'none' }} />
